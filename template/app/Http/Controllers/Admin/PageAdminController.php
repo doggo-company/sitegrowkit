@@ -220,7 +220,7 @@ final class PageAdminController
         return $this->toEdit((int) $result->data['page']['id'], '下書きとして複製しました');
     }
 
-    public function edit(Request $request, GetPage $get, PageEditorSummary $summary, int $id): Response
+    public function edit(Request $request, GetPage $get, PageEditorSummary $summary, DocumentPageView $documentPage, int $id): Response
     {
         $result = $get->execute($id, $this->context($request));
 
@@ -241,7 +241,33 @@ final class PageAdminController
             // トップ用に作ったページなら、トップにする一手をここに出す（UX 一周 7 周目 R7-4）
             'frontPageOffer' => $this->frontPageOffer($request, $page),
             'frontPageSelected' => app(FrontPage::class)->resolve()?->getKey() === $id,
+            // 「タイトル」の説明を事実に合わせる（初回セットアップの試し 2026-11-29）
+            'titleInBand' => $this->titleInBand($documentPage, $id),
         ]);
+    }
+
+    /**
+     * このページのタイトルが、公開ページの上の帯（`doc-band`）にも出るか。
+     *
+     * 見本のページ・トップ・先頭の見出しがタイトルと同じページでは帯が出ず、タイトルは
+     * タブと検索結果にしか出ない。それ以外では大きな帯で出る。どちらかを推測で言わず、
+     * 公開ページと Canvas が使う `bandFor()` そのものに聞く（下書きの本文で判定）。
+     */
+    private function titleInBand(DocumentPageView $documentPage, int $id): bool
+    {
+        $model = Page::query()->find($id);
+        if ($model === null || ! $model->isDocumentManaged()) {
+            return false;
+        }
+
+        $version = PageVersion::query()->find($model->draft_version_id);
+        if ($version === null) {
+            return false;
+        }
+
+        $isFront = app(FrontPage::class)->selectedId() === $model->getKey();
+
+        return $documentPage->bandFor($model, $version->document, $isFront) !== null;
     }
 
     /**
