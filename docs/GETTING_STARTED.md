@@ -3,6 +3,8 @@
 このガイドは SiteGrowKit を初めて使う人のためのものです。
 アーキテクチャの説明は後回しにして、まず動かします。
 
+> **このページは CLI 版（ターミナルと Docker を使う道）の手順です。** Mac で Docker を使わずに始めるときは、DMG で配る Mac アプリを使ってください（macOS 13 以降・Apple シリコンの Mac。Docker・Node.js・PHP・ターミナルは要りません）。手順はリポジトリ直下の README.md の「Mac アプリで始める」にあります。
+
 ## 1. 何が必要か（prerequisites）
 
 | ツール | 必須 | 確認コマンド | 導入 |
@@ -26,7 +28,7 @@ npm install -g ./agent-cms-kit-<version>.tgz
 agentcms --version
 ```
 
-> ファイル名の `v` の有無に注意してください。**zip とフォルダには `v` が付き**（`agent-cms-kit-v0.9.3`）、**`.tgz` には付きません**（`agent-cms-kit-0.9.3.tgz`）。
+> ファイル名の `v` の有無に注意してください。**zip とフォルダには `v` が付き**（`agent-cms-kit-v0.9.4-rc33`）、**`.tgz` には付きません**（`agent-cms-kit-0.9.4-rc33.tgz`）。
 
 ## 3. 環境診断
 

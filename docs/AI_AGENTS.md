@@ -3,6 +3,8 @@
 SiteGrowKit は「AI がプロジェクトを毎回探索し直さなくてよい」ことを前提に設計されています。
 生成されたプロジェクトには、AI エージェント向けコンテキストが最初から含まれています。
 
+> **Mac アプリで作ったサイトでは:** `.agentcms/` のルールは入っていますが、CLAUDE.md・AGENTS.md と `agentcms` コマンドは入っていません。AI には下の「最初のプロンプト」で `.agentcms/` から読ませてください。`agentcms sync-agents` や `agentcms verify` を使うときは、CLI 版（README.md の「自分でホストする」）を入れます。
+
 ## まず: アプリの「AI をつなぐ」から（ターミナル不要）
 
 ChatGPT のプランや各社（OpenAI・Claude・Gemini）の API キーは、パソコンの SiteGrowKit アプリの右上「**AI をつなぐ**」から、ターミナルを使わずにつなげます。鍵はそのパソコンの中（Mac はキーチェーン）にだけ置きます。
