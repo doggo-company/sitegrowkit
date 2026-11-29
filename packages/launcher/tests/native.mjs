@@ -119,16 +119,24 @@ try {
   assert(await page.locator('#login-dialog .login-reset').isVisible(), '再設定の欄が出ていない');
   assert(await page.locator('#login-reset').isDisabled(), '確認のチェック前に押せる');
   await page.locator('#login-confirm').check();
-  const [resetTab] = await Promise.all([ctx.waitForEvent('page'), page.locator('#login-reset').click()]);
-  await resetTab.waitForURL(/\/reset-password\/[^/?]+\?email=/, { timeout: 15000 });
-  assert.equal(new URL(resetTab.url()).origin, new URL(siteUrl).origin, '再設定画面が別のサイトを向いている');
+  const [popup] = await Promise.all([ctx.waitForEvent('page'), page.locator('#login-reset').click()]);
+  await page.locator('#login-reset-link').waitFor({ state: 'visible', timeout: 15000 });
+  const resetUrl = await page.locator('#login-reset-link').getAttribute('href');
+  assert.match(resetUrl, /^http:\/\/127\.0\.0\.1:\d+\/reset-password\/[^/?]+\?email=/, '再設定のリンクの形が違う');
+  assert.equal(new URL(resetUrl).origin, new URL(siteUrl).origin, '再設定画面が別のサイトを向いている');
+  await popup.close(); // このブラウザはログイン済みなので、再設定画面ではなく管理画面に入る（ログインできている人は再設定が要らない）
+  // パスワードを忘れてログインできない人の状態（ログインしていないブラウザ）で開く。
+  const forgotCtx = await browser.newContext();
+  const resetTab = await forgotCtx.newPage();
+  await resetTab.goto(resetUrl);
+  await resetTab.locator('input[name=password]').waitFor({ timeout: 15000 });
   const newPassword = `Sgk-${Date.now()}-reset!`;
   await resetTab.locator('input[name=password]').fill(newPassword);
   await resetTab.locator('input[name=password_confirmation]').fill(newPassword);
   await resetTab.locator('button[type=submit]').click();
   await resetTab.waitForURL((u) => !u.pathname.startsWith('/reset-password'), { timeout: 15000 });
   await resetTab.screenshot({ path: join(shots, '12-reset-done.png') });
-  await resetTab.close();
+  await forgotCtx.close();
   // 新しいパスワードで入れて、前のパスワードでは入れない（別の cookie で確かめる）。
   const loginCtx = await browser.newContext();
   try {
@@ -145,12 +153,13 @@ try {
     assert.notEqual(await tryLogin(newPassword), '/login', '新しいパスワードで入れない');
   } finally { await loginCtx.close(); }
   // ログイン画面の「パスワードを忘れた」は、送ったふりをせずアプリを案内する。
-  const forgot = await ctx.newPage();
+  const guestCtx = await browser.newContext();
+  const forgot = await guestCtx.newPage();
   await forgot.goto(new URL('/forgot-password', siteUrl).href);
   await forgot.locator('[data-test=desktop-native-reset-guide]').waitFor({ timeout: 10000 });
   assert.equal(await forgot.locator('input[name=email]').count(), 0, 'メールの入力欄が出ている');
   await forgot.screenshot({ path: join(shots, '13-forgot.png') });
-  await forgot.close();
+  await guestCtx.close();
   await page.bringToFront();
   await page.locator('#login-close').click();
 

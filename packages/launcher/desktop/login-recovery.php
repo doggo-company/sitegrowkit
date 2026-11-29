@@ -19,7 +19,7 @@ try {
     if (! $app->environment('local') || ! ($docker || $native)) {
         throw new RuntimeException('local_only');
     }
-    $admins = App\Models\User::query()->where('is_active', true)->whereIn('role', ['owner', 'administrator']);
+    $admins = App\Models\User::query()->where('is_active', true)->whereIn('role', ['owner', 'developer', 'administrator']); // 2026-09-28 から新しく作る管理者は制作者（developer）
     if (($input['action'] ?? '') === 'info') {
         $accounts = (clone $admins)->orderBy('id')->limit(100)->get(['id', 'name', 'email', 'role']);
         $initial = $input['initial'] ?? null;
