@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>表示できませんでした</title>
-<style>body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;background:#fafaf7;color:#222}main{max-width:36rem;margin:0 auto;padding:4rem 1rem;line-height:1.8}h1{font-size:1.4rem}</style>
+<style nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;background:#fafaf7;color:#222}main{max-width:36rem;margin:0 auto;padding:4rem 1rem;line-height:1.8}h1{font-size:1.4rem}</style>
 </head>
 <body>
 <main>

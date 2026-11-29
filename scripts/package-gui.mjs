@@ -114,6 +114,14 @@ function ensurePhpRuntime(platform) {
     info(`同梱する PHP が runtime-manifest.json に無いので、Docker なしの道は入れません（${platform}）`);
     return null;
   }
+  if (target.build === "spc") {
+    // 手元で spc から作った PHP。渡された実行ファイルを、manifest に固定した sha256 と照合する。
+    const binary = process.env[target.binaryEnv];
+    if (!binary || !existsSync(binary)) fail(`同梱する PHP を ${target.binaryEnv} で渡してください（runtime-manifest.json の php.command で作ったもの）`);
+    if (sha256(binary) !== target.sha256) fail(`PHP の checksum が runtime-manifest.json と一致しません: ${binary}`);
+    ok(`PHP checksum 一致: ${binary}`);
+    return { binary, licenseDir: process.env[target.licenseDirEnv] };
+  }
   mkdirSync(runtimeCache, { recursive: true });
   const archive = join(runtimeCache, target.file);
   if (!existsSync(archive)) {
@@ -146,6 +154,8 @@ function addNativeRuntime(resources, platform) {
   cpSync(php.binary, join(resources, "php/bin/php"));
   chmodSync(join(resources, "php/bin/php"), 0o755);
   if (php.license) writeFileSync(join(resources, "php/LICENSE.txt"), `${php.license}\n`);
+  // spc が書き出した PHP と各ライブラリのライセンス全文を同梱する。
+  if (php.licenseDir && existsSync(php.licenseDir)) cpSync(php.licenseDir, join(resources, "php/license"), { recursive: true });
   cpSync(buildSiteTemplate(), join(resources, "site-template"), { recursive: true, verbatimSymlinks: true });
   ok("Docker なしで動かすための PHP と見本サイトを同梱しました");
   return true;

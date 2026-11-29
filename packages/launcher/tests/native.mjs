@@ -167,11 +167,33 @@ try {
   await until('running', moved.id);
   await rm(copyRoot, { recursive: true, force: true });
 
+  // 複製と元の名前の変更が重なっても（アプリを閉じている間に Finder で両方した場合）、2つのサイトの cookie 名と番号は分かれる。
+  assert.equal((await api('stop', { id: moved.id })).status, 202); await until('stopped', moved.id);
+  const twinA = join(dirname(siteRoot), '本店'), twinB = join(dirname(siteRoot), 'カフェ サイト のコピー2');
+  await new Promise((res, rej) => execFile('/bin/cp', ['-Rp', siteRoot, twinB], e => (e ? rej(e) : res())));
+  await rename(siteRoot, twinA);
+  for (let i = 0; i < 40; i++) { await app.refresh(); s = await state(); if (s.projects.some(p => p.root.endsWith('/本店')) && s.projects.some(p => p.root.endsWith('/カフェ サイト のコピー2'))) break; await page.waitForTimeout(500); }
+  const envA = await readFile(join(twinA, '.env'), 'utf8'), envB = await readFile(join(twinB, '.env'), 'utf8');
+  assert.notEqual(pick(envA, 'SESSION_COOKIE'), pick(envB, 'SESSION_COOKIE'), '複製と改名が重なると cookie 名が同じになる');
+  assert.notEqual(pick(envA, 'APP_PORT'), pick(envB, 'APP_PORT'), '複製と改名が重なると番号が同じになる');
+  await rm(twinB, { recursive: true, force: true });
+  for (let i = 0; i < 40; i++) { await app.refresh(); s = await state(); if (s.projects.some(p => p.root.endsWith('/本店'))) break; await page.waitForTimeout(500); }
+  const honten = s.projects.find(p => p.root.endsWith('/本店'));
+  assert.equal((await api('start', { id: honten.id })).status, 202); await until('running', honten.id);
+  siteRoot = honten.root; moved.id = honten.id;
+  await again.goto(new URL('/', s.projects.find(p => p.id === honten.id).url).href);
+
   // 403 などの画面も日本語で、英語の「Forbidden」を出さない。
   const forbidden = await again.goto(new URL('/storage/nope.png', again.url()).href);
   assert(forbidden.status() >= 400 && forbidden.status() < 500);
   assert(!/Forbidden|Not Found/.test(await forbidden.text()), `英語の ${forbidden.status()} 画面`);
-  errors.splice(0, errors.length, ...errors.filter(e => !/status of 40[34]/.test(e)));
+  // 画面の有効期限（419）は、その原因を日本語で言う。
+  // ブラウザの外から（cookie も token も無しで）送ると、Laravel は 419 を返す。
+  const expiredRes = await fetch(new URL('/login', again.url()), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' }, body: 'email=a%40b.c&password=x', redirect: 'manual' });
+  const expired = { status: expiredRes.status, text: await expiredRes.text() };
+  console.log('有効期限の画面:', expired.status);
+  assert.equal(expired.status, 419); assert.match(expired.text, /有効期限が切れました/); assert(!/Page Expired/.test(expired.text));
+  errors.splice(0, errors.length, ...errors.filter(e => !/status of 4(03|04|19)/.test(e)));
 
   // 親の PHP だけ落ちて子が残っても、番号を握ったまま残さない。
   const tagMark = JSON.parse(await readFile(join(siteRoot, '.agentcms/local/native.json'), 'utf8'));

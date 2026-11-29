@@ -98,7 +98,14 @@ const readMark = async (root) => JSON.parse(await readFile(join(root, NATIVE_MAR
  * - 元の場所にまだサイトがある → 複製。サーバーも番号も cookie も元と分ける（元を操作しない）
  * - 元の場所に無い → 移動。前の場所を配っていたサーバーを止める（場所が変わると画像や画面の部品が 404 になる）
  */
+let reconciling = Promise.resolve();
 async function reconcileMark(root) {
+  // 同じ親フォルダの番号を見比べるので、合わせる処理は1つずつ行う。
+  const run = reconciling.then(() => reconcileOne(root));
+  reconciling = run.catch(() => {});
+  return run;
+}
+async function reconcileOne(root) {
   const mark = await readMark(root);
   const here = await realpath(root);
   if (mark.root === here) return mark;
@@ -106,15 +113,21 @@ async function reconcileMark(root) {
   const copied = existsSync(join(mark.root, NATIVE_MARK));
   if (!copied && await ownServer(mark.pid, null, mark)) killGroup(mark.pid);
   const next = { version: mark.version, port: mark.port, root: here };
-  if (copied) {
-    const reserved = await reservedPorts(dirname(here));
-    next.port = await freePort(FIRST_PORT, reserved);
-    let env = await readFile(join(root, '.env'), 'utf8');
-    env = setEnv(env, 'APP_URL', `http://127.0.0.1:${next.port}`);
-    env = setEnv(env, 'APP_PORT', String(next.port));
-    env = setEnv(env, 'SESSION_COOKIE', `sitegrowkit_${randomBytes(6).toString('hex')}_session`);
-    await writeFile(join(root, '.env'), env, { mode: 0o600 });
+  // 複製と移動が重なる（アプリを閉じている間に複製して元の名前も変える）と、どちらが元か分からない。
+  // そこで場所が変わったサイトは、毎回 cookie 名を新しくし、同じ番号の仲間がいれば番号も分ける。
+  const siblings = new Set();
+  for (const name of await readdir(dirname(here)).catch(() => [])) {
+    const other = join(dirname(here), name);
+    if (other === here) continue;
+    try { const m = await readMark(other); if (Number.isInteger(m.port)) siblings.add(m.port); } catch { /* 印の無いフォルダ */ }
   }
+  let env = await readFile(join(root, '.env'), 'utf8');
+  if (copied || siblings.has(next.port)) {
+    next.port = await freePort(FIRST_PORT, new Set([...siblings, ...await reservedPorts(dirname(here))]));
+    env = setEnv(setEnv(env, 'APP_URL', `http://127.0.0.1:${next.port}`), 'APP_PORT', String(next.port));
+  }
+  env = setEnv(env, 'SESSION_COOKIE', `sitegrowkit_${randomBytes(6).toString('hex')}_session`);
+  await writeFile(join(root, '.env'), env, { mode: 0o600 });
   await writeMark(root, next);
   return next;
 }
