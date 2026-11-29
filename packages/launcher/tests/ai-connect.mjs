@@ -270,7 +270,7 @@ try {
     await page.locator('#ai-result-text', { hasText: mark }).waitFor();
   }
   const claudeBody = mock.responses.find((r) => r.auth === 'anthropic').body;
-  assert.equal(claudeBody.model, 'claude-haiku-5-5'); assert(!('temperature' in claudeBody));
+  assert.equal(claudeBody.model, 'claude-haiku-5-5'); assert(!('temperature' in claudeBody)); assert.equal(claudeBody.output_config?.effort, 'low');
   ok('suggest with each API key provider');
 
   // 再読込しても、最初の案内は出し直さない

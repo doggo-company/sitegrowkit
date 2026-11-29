@@ -90,7 +90,8 @@ export const PROVIDERS = {
       const data = await call(fetcher, `${endpoints.anthropic}/v1/messages`, {
         method: 'POST',
         headers: { ...this.headers(key), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: 2048, system: SUGGEST_INSTRUCTIONS, output_config: { effort: 'low' }, messages: [{ role: 'user', content: text }] }),
+        // effort は Haiku 4.5 では受け付けられないので、5.5 のときだけ付ける。
+        body: JSON.stringify({ model, max_tokens: 2048, system: SUGGEST_INSTRUCTIONS, ...(model === 'claude-haiku-5-5' ? { output_config: { effort: 'low' } } : {}), messages: [{ role: 'user', content: text }] }),
       }, 90000);
       if (data?.stop_reason === 'refusal') throw new ProviderError('refused', 200);
       const out = (data?.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text).join('');
