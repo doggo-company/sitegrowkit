@@ -454,8 +454,8 @@ function projectChecks(projectRoot, dockerReady) {
  * 以前は誰にでも `~/.bashrc` を案内していた。Mac の標準は zsh なので、
  * 書いた窓では動いても **新しい窓を開くと `agentcms: command not found`** になった。
  * zsh には `~/.zprofile` を案内する（ログインシェルが読む。Mac のターミナルの
- * 新しい窓はログインシェルとして起動する）。`.zshrc` にしないのは、
- * `zsh -l -c` のような対話でない起動では読まれないため。
+ * 新しい窓はログインシェルとして起動する）。Mac で `.zshrc` にしないのは、
+ * `zsh -l -c` のような対話でない起動では読まれないため（Linux は下のとおり `.zshrc`）。
  *
  * Mac と Linux（WSL2 を含む）では、新しい窓の開き方が違う。
  * - Mac のターミナルは新しい窓を**ログインシェル**で開く → zsh は `~/.zprofile`、
