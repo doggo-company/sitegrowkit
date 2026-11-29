@@ -130,6 +130,7 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
   const root = await nextFolder(base);
   // 写している途中のものは、点で始まる名前にして一覧に出さない。
   const staging = join(base, `.${root.split('/').at(-1)}.creating-${process.pid}`);
+  let moved = false;
   try {
     onStep('サイトのファイルを用意しています');
     await cp(runtime.template, staging, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
@@ -137,6 +138,7 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
     const port = await freePort(FIRST_PORT, new Set([...takenPorts, ...await reservedPorts(base)]));
     await writeMark(staging, { version: 1, port, state: 'creating' });
     await rename(staging, root);
+    moved = true;
     const password = randomBytes(12).toString('base64url');
     let env = await readFile(join(root, '.env.example'), 'utf8');
     for (const key of ['DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD', 'DB_FORWARD_PORT']) env = dropEnv(env, key);
@@ -164,7 +166,8 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
     return { root, port };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
+    // 消すのは自分が作って移したものだけ。途中で同じ名前のフォルダが現れても、利用者のものには触らない。
+    if (moved) await rm(root, { recursive: true, force: true });
     throw new Error('サイトを作れませんでした。もう一度お試しください。続くときは、アプリを開き直してください', { cause: error });
   }
 }
