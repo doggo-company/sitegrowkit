@@ -31,6 +31,16 @@ export interface AgentTab {
     note?: string;
 }
 
+/**
+ * **AI の入口は SiteGrowKit アプリ（デスクトップ）の「AI をつなぐ」が先。**
+ *
+ * ChatGPT のプランや各社の API キーは、ターミナルを使わずにアプリの画面からつなぐ。
+ * 鍵はランチャー側（利用者のパソコン）にだけ置くので、本番サーバーにも配られるこの管理画面には入れない。
+ * 下のタブ（ターミナルで打つ 1 行）は**上級者向け**として残す。正本は `docs/AI_CONNECT.md`。
+ */
+export const APP_ENTRY_NOTE =
+    'ChatGPT のプランや API キーは、パソコンの SiteGrowKit アプリの右上「AI をつなぐ」から、ターミナルを使わずにつなげます。ここから下は、ターミナルで AI エージェントを使う上級者向けの手順です。';
+
 /** MCP をつなぐ道は 1 本（セットアップ画面の「AI エージェント連携」） */
 export const MCP_SETUP_COMMAND = 'agentcms setup';
 

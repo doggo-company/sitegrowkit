@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     AGENT_TABS,
+    APP_ENTRY_NOTE,
     FIRST_PROMPT,
     MCP_SETUP_COMMAND,
     OTHER_AGENTS_NOTE,
@@ -16,6 +17,13 @@ import {
  * だから足すのは仕組みではなく、**その場でできることと、行き先**である。
  */
 describe('AI 連携パネルの中身', () => {
+    /** **入口はアプリの「AI をつなぐ」が先。** ターミナルの手順は上級者向けとして後ろに置く */
+    it('アプリの「AI をつなぐ」を先に案内し、ターミナルは上級者向けと書く', () => {
+        expect(APP_ENTRY_NOTE).toContain('「AI をつなぐ」');
+        expect(APP_ENTRY_NOTE).toContain('ターミナルを使わずに');
+        expect(APP_ENTRY_NOTE).toContain('上級者向け');
+    });
+
     it('タブは 5 つで、順番も決まっている', () => {
         expect(AGENT_TABS.map((t) => t.id)).toEqual([
             'claude-code',
