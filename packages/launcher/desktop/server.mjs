@@ -11,7 +11,7 @@ import { deploymentController } from './deploy-controller.mjs';
 import { serviceContainers } from './container-state.mjs';
 import { loginRecovery } from './login-recovery.mjs';
 import { welcomeState, checkWelcomeEnvironment, checkNativeEnvironment } from './welcome.mjs';
-import { createNativeSite, isNativeProject, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
+import { cleanupUnfinished, createNativeSite, isNativeProject, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const steps = {
@@ -84,8 +84,10 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     if (saved?.stage === 'ready') await add(saved.projectPath, false);
     // 標準の保存先直下だけを見る。PC 全体を走査しない。
     const base = join(home, 'SiteGrowKit Projects');
-    try { for (const entry of (await readdir(base, { withFileTypes: true })).slice(0, 100)) if (entry.isDirectory()) await add(join(base, entry.name), false); } catch { /* 未作成 */ }
+    // 点で始まるもの（作っている途中のもの・隠しフォルダ）は一覧に出さない。
+    try { for (const entry of (await readdir(base, { withFileTypes: true })).slice(0, 100)) if (entry.isDirectory() && !entry.name.startsWith('.')) await add(join(base, entry.name), false); } catch { /* 未作成 */ }
   }
+  if (native) await cleanupUnfinished(home);
   await discover();
   async function check(p) {
     if (p.status === 'busy') return;

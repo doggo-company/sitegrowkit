@@ -9,7 +9,7 @@
  * - 利用者の Mac では composer も pnpm も動かさない。作るのは配る側の Mac
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,9 +33,14 @@ if (!existsSync(join(out, 'vendor/autoload.php'))) { console.error('vendor/autol
 console.log('• PHP の依存（本番用）を入れました');
 
 run('pnpm', ['install', '--frozen-lockfile', '--silent'], out);
-run('pnpm', ['run', 'build'], out);
+// .env を置かずにビルドするので、画面の題に使う名前はここで渡す（無いと「Laravel」になる）。
+execFileSync('pnpm', ['run', 'build'], { cwd: out, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CI: '1', VITE_APP_NAME: 'SiteGrowKit' } });
 if (!existsSync(join(out, 'public/build/manifest.json'))) { console.error('public/build/manifest.json ができませんでした'); process.exit(1); }
 rmSync(join(out, 'node_modules'), { recursive: true, force: true });
 // ビルドの途中で書かれる手元だけのファイルを配らない。
 for (const rel of ['.env', 'bootstrap/cache/config.php', 'storage/logs/laravel.log']) rmSync(join(out, rel), { force: true });
+// 組み立てた Mac の場所が入るキャッシュ（Blade の下書きなど）を配らない。
+for (const dir of ['storage/framework/views', 'storage/framework/cache/data']) {
+  for (const name of existsSync(join(out, dir)) ? readdirSync(join(out, dir)) : []) if (name !== '.gitignore') rmSync(join(out, dir, name), { recursive: true, force: true });
+}
 console.log(`✔ 見本サイトのもとを作りました: ${out}`);

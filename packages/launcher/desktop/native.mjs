@@ -3,9 +3,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -25,6 +25,29 @@ export function nativeRuntime(resources) {
 }
 
 export const isNativeProject = (root) => existsSync(join(root, NATIVE_MARK));
+const STAGING = /^\.[^/]*\.creating-\d+$/;
+
+/** ほかのサイトが一度でも使った番号。止まっているサイトの番号も取らない。 */
+export async function reservedPorts(base) {
+  const ports = new Set();
+  for (const name of await readdir(base).catch(() => [])) {
+    try { const { port } = await readMark(join(base, name)); if (Number.isInteger(port)) ports.add(port); } catch { /* 印の無いフォルダ */ }
+  }
+  return ports;
+}
+
+/**
+ * 作っている途中でアプリが落ちたときの作りかけを片付ける。
+ * 消すのは、このアプリが作った印があって、まだ作り終えていないものだけ（利用者のデータはまだ無い）。
+ */
+export async function cleanupUnfinished(home) {
+  const base = join(home, 'SiteGrowKit Projects');
+  for (const name of await readdir(base).catch(() => [])) {
+    const path = join(base, name);
+    if (STAGING.test(name)) { await rm(path, { recursive: true, force: true }); continue; }
+    try { if ((await readMark(path)).state === 'creating') await rm(path, { recursive: true, force: true }); } catch { /* 印の無いフォルダは触らない */ }
+  }
+}
 
 /** .env の1行を差し替える。無ければ末尾に足す。 */
 export function setEnv(text, key, value) {
@@ -72,12 +95,15 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
   const base = join(home, 'SiteGrowKit Projects');
   await mkdir(base, { recursive: true });
   const root = await nextFolder(base);
-  const staging = `${root}.creating-${process.pid}`;
+  // 写している途中のものは、点で始まる名前にして一覧に出さない。
+  const staging = join(base, `.${root.split('/').at(-1)}.creating-${process.pid}`);
   try {
     onStep('サイトのファイルを用意しています');
     await cp(runtime.template, staging, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    await mkdir(join(staging, '.agentcms/local'), { recursive: true, mode: 0o700 });
+    const port = await freePort(FIRST_PORT, new Set([...takenPorts, ...await reservedPorts(base)]));
+    await writeMark(staging, { version: 1, port, state: 'creating' });
     await rename(staging, root);
-    const port = await freePort(FIRST_PORT, takenPorts);
     const password = randomBytes(12).toString('base64url');
     let env = await readFile(join(root, '.env.example'), 'utf8');
     for (const key of ['DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD', 'DB_FORWARD_PORT']) env = dropEnv(env, key);
@@ -85,29 +111,36 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
       ['APP_KEY', `base64:${randomBytes(32).toString('base64')}`],
       ['APP_URL', `http://127.0.0.1:${port}`], ['APP_PORT', String(port)],
       ['DB_CONNECTION', 'sqlite'], ['MAIL_MAILER', 'log'],
+      // 失敗したときに英語の例外やファイルの場所を画面に出さない。1回きりのログインのため APP_ENV は local のまま。
+      ['APP_DEBUG', 'false'], ['LOG_LEVEL', 'warning'],
+      // 127.0.0.1 の番号違いでも cookie は共有されるので、サイトごとに名前を分ける（別のサイトに入るとログアウトされるのを防ぐ）。
+      ['SESSION_COOKIE', `sitegrowkit_${randomBytes(6).toString('hex')}_session`],
       ['ADMIN_EMAIL', '"admin@example.test"'], ['ADMIN_PASSWORD', password],
     ]) env = setEnv(env, key, value);
     await writeFile(join(root, '.env'), env, { mode: 0o600 });
-    await mkdir(join(root, '.agentcms/local'), { recursive: true, mode: 0o700 });
     await writeFile(join(root, CREDENTIALS), JSON.stringify({ email: 'admin@example.test', password }) + '\n', { mode: 0o600 });
-    await writeFile(join(root, 'database/database.sqlite'), '', { flag: 'wx' });
+    await writeFile(join(root, 'database/database.sqlite'), '', { flag: 'wx', mode: 0o600 });
     onStep('見本のページとデータを入れています');
     await artisan(runtime, root, home, ['migrate', '--force', '--seed', '--no-interaction']);
     // storage:link と同じ置き場所へ、フォルダを動かしても切れない相対のリンクを張る。
     if (!existsSync(join(root, 'public/storage'))) await symlink('../storage/app/public', join(root, 'public/storage'));
+    await chmod(join(root, 'database/database.sqlite'), 0o600);
     await writeMark(root, { version: 1, port });
     return { root, port };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });
-    throw new Error('サイトを作れませんでした。空き容量を確かめて、もう一度お試しください', { cause: error });
+    throw new Error('サイトを作れませんでした。もう一度お試しください。続くときは、アプリを開き直してください', { cause: error });
   }
 }
 
 /** 動いているかを HTTP の応答だけで見る。 */
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export async function nativeStatus(root) {
   try {
-    const { port } = await readMark(root);
+    const { port, pid } = await readMark(root);
+    // 番号だけで見ると、同じ番号で動いている別のものを「稼働中」と取り違える。自分が立てたサーバーかを先に見る。
+    if (!Number.isInteger(pid) || !alive(pid)) return { running: false };
     // PHP が止まっても 200 を返すことがあるので、Laravel の応答確認の口を見る。
     const response = await fetch(`http://127.0.0.1:${port}/up`, { signal: AbortSignal.timeout(3000), redirect: 'manual' });
     const body = await response.text();
@@ -122,7 +155,9 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
   let port = mark.port;
   if (!(await portFree(port))) {
     // 別のアプリが番号を使っていたら、空いている番号へ移す。
-    port = await freePort(FIRST_PORT, takenPorts);
+    const base = dirname(root);
+    const reserved = await reservedPorts(base); reserved.delete(port);
+    port = await freePort(FIRST_PORT, new Set([...takenPorts, ...reserved]));
     let env = await readFile(join(root, '.env'), 'utf8');
     env = setEnv(setEnv(env, 'APP_URL', `http://127.0.0.1:${port}`), 'APP_PORT', String(port));
     await writeFile(join(root, '.env'), env, { mode: 0o600 });
