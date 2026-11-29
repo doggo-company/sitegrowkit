@@ -467,6 +467,8 @@
   .dl .price-list { grid-template-columns: 1fr; }
   .dl-sha { font-family: var(--mono); font-size: 0.78rem; overflow-wrap: anywhere; color: var(--ink-2); }
   .dl code { font-family: var(--mono); font-size: 0.88em; }
+  .dl details { margin-bottom: 0.5rem; }
+  .dl summary { cursor: pointer; color: var(--ink-2); }
   .dl a:not(.buy) { color: var(--pass); text-underline-offset: 0.15em; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .buy { color: var(--ground); } }
   :root[data-theme="dark"] .buy { color: var(--ground); }
@@ -559,12 +561,19 @@
         <a class="buy" href="https://github.com/doggo-company/sitegrowkit/releases/download/desktop-v2.7-0.9.4-rc33/sitegrowkit-desktop-2.7-0.9.4-rc33-macos-arm64.dmg">DMG をダウンロード</a>
       </div>
       <ul class="price-list">
-        <li><span class="check">!</span><span><strong>Apple Silicon 搭載 Mac 専用</strong>です。macOS 13 以降。Intel の Mac では動きません。</span></li>
+        <li><span class="check">!</span><span><strong>Apple Silicon 搭載 Mac 専用</strong>です。macOS 13 以降。アップルメニューの「この Mac について」に「チップ」の項目があれば使えます。「プロセッサ」に Intel と出る Mac では動きません。</span></li>
         <li><span class="check">1</span><span>DMG を開き、SiteGrowKit を「アプリケーション」へドラッグします。</span></li>
-        <li><span class="check">2</span><span>はじめて開くと、開いてよいかの確認が出ます。<strong>「開く」</strong>を押してください。Apple の公証を通したアプリです。</span></li>
+        <li><span class="check">2</span><span>はじめて開くと「“SiteGrowKit.app”はインターネットからダウンロードされたアプリケーションです。開いてもよろしいですか?」と出ます。<strong>「開く」</strong>を押してください。Apple の公証を通したアプリです。</span></li>
+        <li><span class="check">3</span><span>ブラウザに最初の画面が開きます。<strong>「はじめる」</strong>を押してください。わからないときは、DMG の中の「使い方ガイド」を開いてください。</span></li>
       </ul>
       <div class="buy-row">
-        <div class="buy-note">sha256（落としたファイルが正しいかの確かめ。ターミナルで <code>shasum -a 256 sitegrowkit-desktop-2.7-0.9.4-rc33-macos-arm64.dmg</code>）<br><span class="dl-sha">e84150be4579d384370fc728e05e429c3a7ec554498e3adcf81103798cc63b4e</span><br>ソースコードと変更点は <a href="https://github.com/doggo-company/sitegrowkit/releases/tag/desktop-v2.7-0.9.4-rc33">GitHub のリリース</a>にあります。</div>
+        <div class="buy-note">
+          <details>
+            <summary>落としたファイルを確かめたい方へ</summary>
+            ターミナルで <code>shasum -a 256 sitegrowkit-desktop-2.7-0.9.4-rc33-macos-arm64.dmg</code> と打ち、出た値が次と同じなら正しく落とせています。<br><span class="dl-sha">e84150be4579d384370fc728e05e429c3a7ec554498e3adcf81103798cc63b4e</span>
+          </details>
+          ソースコードと変更点は <a href="https://github.com/doggo-company/sitegrowkit/releases/tag/desktop-v2.7-0.9.4-rc33">GitHub のリリース</a>にあります。
+        </div>
       </div>
     </div>
   </section>
