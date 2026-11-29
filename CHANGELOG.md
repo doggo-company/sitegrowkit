@@ -6,6 +6,14 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 未リリース — Mac アプリ Desktop 2.7：Docker なしで始められるようにしました
+
+- Mac アプリに PHP 8.5 と見本サイトのもとを入れました。「新しいサイトをつくる」で `~/SiteGrowKit Projects/` に SQLite のサイトを作り、PHP の組み込みサーバーで起動して、ログインの入力なしで管理画面を開きます。Docker・Node.js・PHP・ターミナルの準備は要りません
+- 同梱の PHP は static-php-cli で作り、sha256 を `packages/launcher/runtime/runtime-manifest.json` に固定しています
+- 配る DMG を作る `scripts/sign-macos-desktop.mjs` を足しました。中の Node と PHP を hardened runtime で署名し（JIT を使う2つにだけ `allow-jit`）、アプリと DMG をそれぞれ公証して記録を添付します。手順は `docs/RELEASING_MAC.md`（リポジトリにあります）
+- 対象は macOS 13 以降の Apple シリコンの Mac です
+- まだのこと: Mac アプリで作ったサイトをアプリの画面からステージング・本番へ出すこと。Windows の Docker なしのアプリ
+
 ## 未リリース — Docker の入った VPS へ出せるようにしました
 
 - `.agentcms/deploy/<target>.json` に `"provider": "vps"` を書くと、`agentcms deploy setup / doctor / plan / staging / rollback` が Docker の入った Linux の VPS 1 台へ出します。Caddy（証明書を Let's Encrypt から自動で取得・更新）と MySQL を 1 つずつ置き、サイトごとに PHP-FPM と scheduler のコンテナ・DB・DB の利用者を分けます。手順は [docs/deployment/vps.md](docs/deployment/vps.md)、設計は ADR-0021
