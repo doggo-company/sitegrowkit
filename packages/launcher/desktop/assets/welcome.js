@@ -1,7 +1,7 @@
 // 案内の進行はポーリングで巻き戻さない。完了はサーバーに保存する。
 (() => {
  const el=id=>document.getElementById(id);
- let initialized=false,working=false,checking=false,ready=false;
+ let initialized=false,working=false,checking=false,ready=false,native=false;
  function controls(){
   for(const id of ['welcome-start','welcome-create','welcome-add','welcome-skip','welcome-back','welcome-check-back']) el(id).disabled=working;
   el('welcome-recheck').disabled=checking||working;el('welcome-next').disabled=!ready||checking||working;
@@ -50,8 +50,12 @@
   if(working)return;working=true;controls();
   const popup=action==='new'?window.open('about:blank','_blank'):null;if(popup)popup.opener=null;
   let navigated=false;
-  el('welcome-status').textContent=action==='new'?'サイトの設定画面を開いています':'追加するフォルダを選んでください';
+  el('welcome-status').textContent=action==='new'?(native?'サイトの準備をはじめています':'サイトの設定画面を開いています'):'追加するフォルダを選んでください';
   try{
+   if(action==='new'&&native){
+    await createNativeSite(popup,message=>{el('welcome-status').textContent=message;});navigated=true;
+    await complete();await refresh();el('notice').textContent='別のタブで編集画面を開きました。開かなかった場合は「管理画面を開く」を押してください';return;
+   }
    const result=await post(action,{fromWelcome:true});
    if(result.canceled){el('welcome-status').textContent='追加をキャンセルしました。いつでも選び直せます';return;}
    if(action==='new'){
@@ -65,6 +69,7 @@
  });
  window.SiteGrowKitWelcome={sync(data){
   el('welcome-reopen').disabled=data.busy||data.wizardOpen;
+  if(data.native&&!native){native=true;el('welcome-create').querySelector('small').textContent='見本のページ入りのサイトを、すぐに用意します';}
   if(initialized)return;initialized=true;el('app-loading').hidden=true;
   if(data.welcomeCompleted)workspace(false);else step(0,false);
  },error(){

@@ -73,6 +73,22 @@ async function post(action, data = {}) {
   if (!response.ok) throw new Error(result.error || '操作できませんでした');
   return result;
 }
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+// 同梱の PHP で動かすとき: 見本入りのサイトを作り、できたら1回きりのログインで編集画面を開く。
+async function createNativeSite(popup, report) {
+  await post('new');
+  for (;;) {
+    await wait(1000);
+    const data = await (await fetch('/api/state')).json();
+    if (data.creating) { report(`${data.creating.message}（${Math.floor((Date.now() - data.creating.startedAt) / 1000)}秒）`); continue; }
+    if (data.created?.error) throw new Error(data.created.error);
+    if (data.created?.id) { selected = data.created.id; await openAdmin(data.created.id, popup); return; }
+  }
+}
+async function openAdmin(id, popup) {
+  const { url } = await post('admin', { id });
+  if (popup) popup.location.replace(url); else window.open(url, '_blank', 'noopener');
+}
 async function act(action, id) {
   if (action === 'login-info') { void openLogin(id); return; }
   if (posting) return;
@@ -81,6 +97,11 @@ async function act(action, id) {
   const popup = action === 'new' ? window.open('about:blank', '_blank') : null;
   if (popup) popup.opener = null;
   try {
+    if (action === 'new' && siteState?.native) {
+      await createNativeSite(popup, message => { $('notice').textContent = message; });
+      $('notice').textContent = '別のタブで編集画面を開きました。開かなかった場合は「管理画面を開く」を押してください';
+      await refresh(); return;
+    }
     const result = await post(action, { id });
     if (action === 'new') {
       const link = $('wizard-link'); link.href = result.url; link.hidden = false;
@@ -108,6 +129,8 @@ async function refresh() {
     if(!selected&&data.projects.length) selected=data.projects[0].id;
     $('empty').hidden = data.projects.length > 0;
     $('new').disabled = $('add').disabled = $('quit').disabled = data.busy;
+    document.querySelectorAll('[data-docker-only]').forEach(e => { e.hidden = data.native; });
+    if (data.version) $('app-version').textContent = `SiteGrowKit ${data.version}`;
     $('finish-setup').hidden = !data.wizardOpen; $('finish-setup').disabled = data.busy;
     if (!data.wizardOpen) $('wizard-link').hidden = true;
     for (const p of data.projects) {
@@ -117,11 +140,20 @@ async function refresh() {
         const card = $('card').content.firstElementChild.cloneNode(true);
         card.dataset.id = p.id; cards.set(p.id, card); $('projects').append(card);
         for (const button of card.querySelectorAll('button')) button.addEventListener('click', () => { void act(button.dataset.action, p.id); });
+        card.querySelector('[data-link=admin]').addEventListener('click', event => {
+          if (!siteState?.native) return;
+          // ログインを求めずに入れるよう、押した時に1回きりのリンクを作る。
+          event.preventDefault(); const popup = window.open('about:blank', '_blank'); if (popup) popup.opener = null;
+          openAdmin(p.id, popup).catch(error => { popup?.close(); $('notice').textContent = error.message; });
+        });
       }
       const card = cards.get(p.id);
       card.hidden=selected!==p.id;
       card.querySelector('h3').textContent = p.name;
-      card.querySelector('.path').textContent = p.root;
+      // Docker なしの道では保存場所を画面に出さない（「保存先を開く」で Finder に出る）。
+      card.querySelector('.path').textContent = data.native ? '' : p.root; card.querySelector('.path').hidden = data.native;
+      // ログイン情報の画面は Docker の中のサイト向け。Docker なしでは「管理画面を開く」でそのまま入れる。
+      card.querySelector('[data-action=login-info]').hidden = data.native;
       const status = card.querySelector('.status'); status.dataset.state = p.status;
       status.textContent = ({ running: '稼働中', stopped: '停止中', busy: '処理中', unknown: '未確認' })[p.status];
       let message = p.message;
@@ -131,7 +163,7 @@ async function refresh() {
       }
       card.querySelector('.message').textContent = message;
       const error = card.querySelector('.error'); error.hidden = !p.error;
-      error.textContent = p.error ? `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}` : '';
+      error.textContent = !p.error ? '' : data.native ? '前の操作を完了できませんでした。アプリを開き直して、もう一度お試しください' : `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}`;
       card.querySelector('[data-action=start]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'running';
       card.querySelector('[data-action=login-info]').disabled = data.busy || data.checking || p.status !== 'running';
       card.querySelector('[data-action=stop]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'stopped';

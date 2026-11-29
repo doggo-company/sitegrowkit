@@ -10,7 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deploymentController } from './deploy-controller.mjs';
 import { serviceContainers } from './container-state.mjs';
 import { loginRecovery } from './login-recovery.mjs';
-import { welcomeState, checkWelcomeEnvironment } from './welcome.mjs';
+import { welcomeState, checkWelcomeEnvironment, checkNativeEnvironment } from './welcome.mjs';
+import { createNativeSite, isNativeProject, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const steps = {
@@ -26,14 +27,18 @@ const equal = (a, b) => typeof a === 'string' && Buffer.byteLength(a) === Buffer
 const idFor = (path) => createHash('sha256').update(path).digest('hex').slice(0, 24);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
 
-export async function startDesktop({ appDir = join(here, '../app'), home = homedir(), pickFolder: suppliedPicker, openExternal: suppliedOpener, checkEnvironment = checkWelcomeEnvironment } = {}) {
+export async function startDesktop({ appDir = join(here, '../app'), home = homedir(), pickFolder: suppliedPicker, openExternal: suppliedOpener, checkEnvironment, native = null } = {}) {
+  // 同梱の PHP があるときは Docker を確かめない。
+  checkEnvironment ??= native ? checkNativeEnvironment : checkWelcomeEnvironment;
   const load = (file) => import(pathToFileURL(join(appDir, 'dist', file)).href);
   const { pickFolder } = suppliedPicker ? { pickFolder: suppliedPicker } : await load('wizard/picker.js');
   const { openExternal } = suppliedOpener ? { openExternal: suppliedOpener } : await load('wizard/open.js');
   const { readSetupState } = await load('wizard/state.js');
   const { readEnvValue } = await load('credentials.js');
   const token = randomBytes(32).toString('hex');
-  let exchanged = false, origin, cookieName, closing = false, busy = false, wizard, wizardBusy = false;
+  let version = null;
+  try { version = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8')).version ?? null; } catch { /* 表示だけなので無くてよい */ }
+  let exchanged = false, origin, cookieName, closing = false, busy = false, wizard, wizardBusy = false, creating = null, created = null;
   let lastRequest = Date.now(), lastScan = 0, scan;
   const projects = new Map();
   const registry = join(home, '.agentcms', 'desktop-projects.json');
@@ -84,6 +89,12 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
   await discover();
   async function check(p) {
     if (p.status === 'busy') return;
+    if (isNativeProject(p.root)) {
+      const state = await nativeStatus(p.root);
+      p.status = state.running ? 'running' : 'stopped'; p.message = state.running ? '稼働中' : '停止中';
+      if (state.running) p.url = state.url; else delete p.url;
+      p.checkedAt = Date.now(); return;
+    }
     try {
       if (await validProject(p.root) !== p.root) throw new Error('missing');
       const { stdout } = await exec('docker', ['compose', 'ps', '--all', '--format', 'json'], { cwd: p.root, timeout: 8000, maxBuffer: 1024 * 1024 });
@@ -117,7 +128,7 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     })().finally(() => { scan = null; });
     return scan;
   }
-  const view = () => ({ projects: [...projects.values()].map(p => ({ ...p, error: p.error })), busy: busy || wizardBusy, checking: Boolean(scan), wizardOpen: Boolean(wizard), welcomeCompleted: welcome.completed });
+  const view = () => ({ projects: [...projects.values()].map(p => ({ ...p, error: p.error })), busy: busy || wizardBusy, checking: Boolean(scan), wizardOpen: Boolean(wizard), welcomeCompleted: welcome.completed, native: Boolean(native), creating, created, version });
   function worker(payload) {
     const child = fork(join(here, 'worker.mjs'), [], { execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: process.env });
     children.add(child);
@@ -127,9 +138,23 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     child.send({ appDir, home, ...payload });
     return child;
   }
+  const takenPorts = () => new Set([...projects.values()].map(p => Number(new URL(p.url ?? 'http://x').port)).filter(Boolean));
+  async function operateNative(p, action) {
+    p.status = 'busy'; p.message = action === 'dev' ? 'サイトを起動中' : 'サイトを停止中'; p.error = null;
+    p.startedAt = p.progressAt = Date.now();
+    try {
+      if (action === 'dev') await startNativeSite({ runtime: native, root: p.root, home, takenPorts: takenPorts() });
+      else await stopNativeSite(p.root);
+    } catch { p.error = action === 'dev' ? 'start_failed' : 'stop_failed'; }
+    finally { p.status = 'unknown'; await check(p); busy = false; }
+  }
   async function operate(p, action) {
     if (busy || wizard || wizardBusy || scan) return false;
     busy = true;
+    if (native && isNativeProject(p.root)) {
+      if (await validProject(p.root) !== p.root) { busy = false; return false; }
+      void operateNative(p, action); return true;
+    }
     try {
       if (await validProject(p.root) !== p.root) throw new Error('missing');
       p.status = 'busy'; p.message = action === 'dev' ? '起動の準備' : 'サイトを停止中'; p.error = null;
@@ -203,6 +228,31 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     if (url.pathname === '/api/welcome-complete') {
       try {await welcome.complete();return json(res, 200, {completed:true});}
       catch {return json(res, 500, {error:'初回案内の設定を保存できません。ホームフォルダへの書き込み権限を確認してください'});}
+    }
+    if (url.pathname === '/api/new' && native) {
+      // 名前も保存先も聞かずに見本入りのサイトを作って起動する。時間がかかるので裏で進め、画面は状態を見に来る。
+      if (busy || wizardBusy || wizard) return json(res, 409, { error: '処理の完了をお待ちください' });
+      busy = true; creating = { message: 'サイトの準備をはじめています', startedAt: Date.now() }; created = null;
+      void (async () => {
+        try {
+          const { root } = await createNativeSite({ runtime: native, home, takenPorts: takenPorts(), onStep: message => { creating = { ...creating, message }; } });
+          await add(root);
+          const p = projects.get(idFor(await realpath(root)));
+          creating = { ...creating, message: 'サイトを起動しています' };
+          await startNativeSite({ runtime: native, root: p.root, home, takenPorts: takenPorts() });
+          await check(p);
+          created = { id: p.id };
+        } catch (error) {
+          created = { error: error.message.startsWith('サイト') ? error.message : 'サイトを作れませんでした。もう一度お試しください' };
+        } finally { busy = false; creating = null; lastScan = 0; }
+      })();
+      return json(res, 202, { accepted: true });
+    }
+    if (url.pathname === '/api/admin' && native) {
+      const p = projects.get(data?.id);
+      if (!p || !isNativeProject(p.root)) return json(res, 404, { error: 'サイトが見つかりません' });
+      try { return json(res, 200, { url: await nativeLoginLink({ runtime: native, root: p.root, home }) }); }
+      catch { return json(res, 409, { error: 'サイトを起動してから、もう一度お試しください' }); }
     }
     if (url.pathname === '/api/new') return json(res, 200, { url: await createWizard(data?.fromWelcome === true) });
     if (url.pathname === '/api/finish-setup') {

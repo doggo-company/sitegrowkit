@@ -1,0 +1,162 @@
+// Docker を使わずに、アプリに同梱した PHP と SQLite でサイトを作って動かす。
+// 利用者にはターミナルもフォルダ選びも求めない。生の出力は画面にもログにも出さない。
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+export const NATIVE_MARK = '.agentcms/local/native.json';
+const CREDENTIALS = '.agentcms/local/admin-credentials.json';
+const LINK_RE = /^http:\/\/127\.0\.0\.1:\d+\/login\/once\/[A-Za-z0-9]{64}$/;
+const FIRST_PORT = 8180;
+const SERVER_INI = ['-d', 'memory_limit=512M', '-d', 'upload_max_filesize=64M', '-d', 'post_max_size=64M', '-d', 'display_errors=0', '-d', 'log_errors=1'];
+
+/** 同梱物がそろっているときだけ、Docker なしの道を使う。 */
+export function nativeRuntime(resources) {
+  const php = join(resources, 'php/bin/php');
+  const template = join(resources, 'site-template');
+  if (!existsSync(php) || !existsSync(join(template, 'artisan')) || !existsSync(join(template, 'vendor/autoload.php'))) return null;
+  // 同梱の PHP は php.ini を読まない（利用者の Mac の設定に左右されない）。
+  return { php, template, args: ['-n'] };
+}
+
+export const isNativeProject = (root) => existsSync(join(root, NATIVE_MARK));
+
+/** .env の1行を差し替える。無ければ末尾に足す。 */
+export function setEnv(text, key, value) {
+  const line = `${key}=${value}`;
+  const pattern = new RegExp(`^${key}=.*$`, 'm');
+  return pattern.test(text) ? text.replace(pattern, () => line) : `${text.replace(/\n*$/, '\n')}${line}\n`;
+}
+const dropEnv = (text, key) => text.replace(new RegExp(`^${key}=.*\\n?`, 'm'), '');
+
+async function portFree(port) {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
+}
+export async function freePort(start = FIRST_PORT, taken = new Set()) {
+  for (let port = start; port < start + 200; port++) if (!taken.has(port) && await portFree(port)) return port;
+  throw new Error('空いている番号が見つかりません');
+}
+
+async function nextFolder(base) {
+  for (let i = 1; i < 1000; i++) {
+    const name = i === 1 ? 'my-site' : `my-site-${i}`;
+    if (!existsSync(join(base, name))) return join(base, name);
+  }
+  throw new Error('保存先の名前を決められません');
+}
+
+// 同梱の PHP だけを使う。利用者の PATH・Homebrew・設定ファイルを読まない。
+function phpEnv(home) {
+  return { PATH: '/usr/bin:/bin', HOME: home, LANG: 'ja_JP.UTF-8', PHP_INI_SCAN_DIR: '' };
+}
+async function artisan(runtime, root, home, args, timeout = 120000) {
+  return exec(runtime.php, [...(runtime.args ?? []), '-d', 'memory_limit=512M', 'artisan', ...args], { cwd: root, env: phpEnv(home), timeout, maxBuffer: 4 * 1024 * 1024 });
+}
+const readMark = async (root) => JSON.parse(await readFile(join(root, NATIVE_MARK), 'utf8'));
+const writeMark = (root, mark) => writeFile(join(root, NATIVE_MARK), JSON.stringify(mark) + '\n', { mode: 0o600 });
+
+/**
+ * 見本入りのサイトを1つ作る。途中で失敗したら作りかけを残さない。
+ * onStep には画面に出してよい日本語だけを渡す。
+ */
+export async function createNativeSite({ runtime, home, onStep = () => {}, takenPorts = new Set() }) {
+  const base = join(home, 'SiteGrowKit Projects');
+  await mkdir(base, { recursive: true });
+  const root = await nextFolder(base);
+  const staging = `${root}.creating-${process.pid}`;
+  try {
+    onStep('サイトのファイルを用意しています');
+    await cp(runtime.template, staging, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    await rename(staging, root);
+    const port = await freePort(FIRST_PORT, takenPorts);
+    const password = randomBytes(12).toString('base64url');
+    let env = await readFile(join(root, '.env.example'), 'utf8');
+    for (const key of ['DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD', 'DB_FORWARD_PORT']) env = dropEnv(env, key);
+    for (const [key, value] of [
+      ['APP_KEY', `base64:${randomBytes(32).toString('base64')}`],
+      ['APP_URL', `http://127.0.0.1:${port}`], ['APP_PORT', String(port)],
+      ['DB_CONNECTION', 'sqlite'], ['MAIL_MAILER', 'log'],
+      ['ADMIN_EMAIL', '"admin@example.test"'], ['ADMIN_PASSWORD', password],
+    ]) env = setEnv(env, key, value);
+    await writeFile(join(root, '.env'), env, { mode: 0o600 });
+    await mkdir(join(root, '.agentcms/local'), { recursive: true, mode: 0o700 });
+    await writeFile(join(root, CREDENTIALS), JSON.stringify({ email: 'admin@example.test', password }) + '\n', { mode: 0o600 });
+    await writeFile(join(root, 'database/database.sqlite'), '', { flag: 'wx' });
+    onStep('見本のページとデータを入れています');
+    await artisan(runtime, root, home, ['migrate', '--force', '--seed', '--no-interaction']);
+    // storage:link と同じ置き場所へ、フォルダを動かしても切れない相対のリンクを張る。
+    if (!existsSync(join(root, 'public/storage'))) await symlink('../storage/app/public', join(root, 'public/storage'));
+    await writeMark(root, { version: 1, port });
+    return { root, port };
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
+    throw new Error('サイトを作れませんでした。空き容量を確かめて、もう一度お試しください', { cause: error });
+  }
+}
+
+/** 動いているかを HTTP の応答だけで見る。 */
+export async function nativeStatus(root) {
+  try {
+    const { port } = await readMark(root);
+    // PHP が止まっても 200 を返すことがあるので、Laravel の応答確認の口を見る。
+    const response = await fetch(`http://127.0.0.1:${port}/up`, { signal: AbortSignal.timeout(3000), redirect: 'manual' });
+    const body = await response.text();
+    return response.status === 200 && !/Fatal error|Warning<\/b>/.test(body) ? { running: true, url: `http://127.0.0.1:${port}/` } : { running: false };
+  } catch { return { running: false }; }
+}
+
+/** PHP の組み込みサーバーで起動し、トップが 200 を返すまで待つ。 */
+export async function startNativeSite({ runtime, root, home, takenPorts = new Set(), timeout = 30000 }) {
+  const mark = await readMark(root);
+  if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${mark.port}/` };
+  let port = mark.port;
+  if (!(await portFree(port))) {
+    // 別のアプリが番号を使っていたら、空いている番号へ移す。
+    port = await freePort(FIRST_PORT, takenPorts);
+    let env = await readFile(join(root, '.env'), 'utf8');
+    env = setEnv(setEnv(env, 'APP_URL', `http://127.0.0.1:${port}`), 'APP_PORT', String(port));
+    await writeFile(join(root, '.env'), env, { mode: 0o600 });
+  }
+  const router = join(root, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php');
+  // 英語のエラーやファイルの場所をブラウザに出さない。router は作業フォルダを公開フォルダとして読む。
+  const child = spawn(runtime.php, [...(runtime.args ?? []), ...SERVER_INI, '-S', `127.0.0.1:${port}`, '-t', join(root, 'public'), router], {
+    cwd: join(root, 'public'), env: { ...phpEnv(home), PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore', detached: true,
+  });
+  child.unref();
+  await writeMark(root, { ...mark, port, pid: child.pid });
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${port}/` };
+    if (child.exitCode !== null) break;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error('サイトを起動できませんでした。アプリを開き直してください');
+}
+
+export async function stopNativeSite(root) {
+  const mark = await readMark(root);
+  if (Number.isInteger(mark.pid)) {
+    // 組み込みサーバーは子のプロセスを持つので、まとめて止める。
+    try { process.kill(-mark.pid, 'SIGTERM'); } catch { try { process.kill(mark.pid, 'SIGTERM'); } catch { /* 既に止まっている */ } }
+  }
+  await writeMark(root, { version: mark.version, port: mark.port });
+}
+
+/** 1回きりのログインリンク。この PC の同じサイト宛て以外は返さない。 */
+export async function nativeLoginLink({ runtime, root, home }) {
+  const { port } = await readMark(root);
+  const { stdout } = await artisan(runtime, root, home, ['agentcms:login-link'], 30000);
+  const last = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  if (!LINK_RE.test(last) || new URL(last).port !== String(port)) throw new Error('ログイン用のリンクを作れませんでした');
+  return last;
+}
