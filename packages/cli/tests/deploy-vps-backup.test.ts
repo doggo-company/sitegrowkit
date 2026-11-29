@@ -151,6 +151,14 @@ describe("status.json の読み方と doctor の行", () => {
   });
 });
 
+describe("夜のバックアップの台本の書き方", () => {
+  it("変数のすぐ後ろに ASCII でない文字を置かない（${name} と括る）", () => {
+    const script = backupScript(vpsNames(cfg()));
+    const bad = script.split("\n").filter((l) => /(?<![\\$])\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l));
+    expect(bad).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------- 台本を流す
 
 let root = "";
@@ -186,8 +194,8 @@ function setup() {
   writeFileSync(join(root, "backup.sh"), backupScript(vpsNames(cfg())));
 }
 
-function runBackup(env: Record<string, string> = {}) {
-  const r = spawnSync("bash", [join(root, "backup.sh"), "now"], {
+function runBackup(env: Record<string, string> = {}, shell = "bash") {
+  const r = spawnSync(shell, [join(root, "backup.sh"), "now"], {
     encoding: "utf8",
     env: {
       ...process.env,
@@ -314,6 +322,24 @@ run("夜のバックアップの台本", () => {
     rmSync(join(root, "hostlock"), { recursive: true });
     sleep1();
     expect(runBackup().status).toMatchObject({ state: "failed", error: "write" });
+  });
+
+  // macOS の /bin/bash 3.2 は UTF-8 のロケールで「$id（」の「（」の 1 byte 目を変数名に含めて読み、set -u で落ちる
+  // （鍵を外さずに exit 1・次の回から全部 3）。呼ぶ側の環境で結果が変わらないよう、その組み合わせを必ず流す
+  const oldBash = process.platform === "darwin" && existsSync("/bin/bash") ? it : it.skip;
+  oldBash("macOS の /bin/bash 3.2・UTF-8 のロケールでも、成功・失敗のあと鍵を外して終わる", () => {
+    const utf8 = { LANG: "", LC_ALL: "", LC_CTYPE: "UTF-8" };
+    const ok = runBackup(utf8, "/bin/bash");
+    expect(ok.stderr).not.toContain("unbound variable");
+    expect(ok.code).toBe(0);
+    expect(ok.status?.state).toBe("ok");
+    sleep1();
+    const ng = runBackup({ ...utf8, FAKE_AUTH: "ng" }, "/bin/bash");
+    expect(ng.stderr).not.toContain("unbound variable");
+    expect(ng.code).toBe(1);
+    expect(ng.status).toMatchObject({ state: "failed", error: "db-auth" });
+    expect(existsSync(join(root, "lock"))).toBe(false);
+    expect(existsSync(join(root, "hostlock", "held"))).toBe(false);
   });
 
   it("tar が「読んでいる間に変わった」（終了コード 1）でも成功にしない・作りかけ（エラーの出力も）を残さない", () => {

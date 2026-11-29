@@ -95,7 +95,7 @@ if [ "$1" = run ]; then
       *) shift ;;
     esac
   done
-  [ "$vols" = 1 ] && [ "$vol" = "$w:$w" ] || { echo "fake: 置き場所だけを入れていない（$vols 個・$vol）"; exit 99; }
+  [ "$vols" = 1 ] && [ "$vol" = "$w:$w" ] || { echo "fake: 置き場所だけを入れていない（\${vols} 個・\${vol}）"; exit 99; }
   [ "\${FAKE_RUN:-ok}" = ok ] || exit 125
   cd "$w" && exec sh -c "$1"
 fi
