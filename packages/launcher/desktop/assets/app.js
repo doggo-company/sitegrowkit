@@ -35,6 +35,9 @@ async function openLogin(id) {
     if (!result.accounts.length) { $('login-notice').textContent = '有効な管理者が見つかりません。サイトのオーナーに確認してください';return; }
     if (result.initial) $('login-account').value = result.initial.email;
     selectLoginAccount(); $('login-open').href = result.loginUrl;
+    // Docker なしのサイトは、アプリが最初に用意したパスワードを出す（確かめはしない）。再設定は管理画面の中で行う。
+    document.querySelector('#login-dialog .login-reset').hidden = Boolean(result.native);
+    $('initial-section').querySelector('p').textContent = result.native ? 'アプリが最初に用意したパスワードです。管理画面で変えた場合は、変えたものを使ってください。' : 'このパスワードで現在もログインできることを確認しています。';
     $('login-content').hidden = false; $('login-notice').textContent = ''; armLoginExpiry();
   } catch (error) {if (request === loginRequest) $('login-notice').textContent = error.message;}
 }
@@ -75,7 +78,20 @@ async function post(action, data = {}) {
 }
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 // 同梱の PHP で動かすとき: 見本入りのサイトを作り、できたら1回きりのログインで編集画面を開く。
+// 作っている間の別タブを白紙にしない。
+function waitingTab(popup) {
+  try {
+    // この画面の決まり（CSP）で直接の style は使えないので、操作画面と同じ style.css を読む。
+    const doc = popup.document; doc.title = 'サイトを用意しています — SiteGrowKit';
+    const css = doc.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('/style.css', location.href).href; doc.head.append(css);
+    const main = doc.createElement('main'); main.className = 'welcome__panel';
+    const title = doc.createElement('h1'); title.textContent = 'サイトを用意しています';
+    const text = doc.createElement('p'); text.textContent = '終わると、この画面がそのまま編集画面になります。10秒ほどお待ちください。';
+    main.append(title, text); doc.body.replaceChildren(main);
+  } catch { /* 開けなかったタブには書かない */ }
+}
 async function createNativeSite(popup, report) {
+  if (popup) waitingTab(popup);
   await post('new');
   for (;;) {
     await wait(1000);
@@ -141,7 +157,7 @@ async function refresh() {
         card.dataset.id = p.id; cards.set(p.id, card); $('projects').append(card);
         for (const button of card.querySelectorAll('button')) button.addEventListener('click', () => { void act(button.dataset.action, p.id); });
         card.querySelector('[data-link=admin]').addEventListener('click', event => {
-          if (!siteState?.native) return;
+          if (!siteState?.projects.find(x => x.id === p.id)?.native) return;
           // ログインを求めずに入れるよう、押した時に1回きりのリンクを作る。
           event.preventDefault(); const popup = window.open('about:blank', '_blank'); if (popup) popup.opener = null;
           openAdmin(p.id, popup).catch(error => { popup?.close(); $('notice').textContent = error.message; });
@@ -151,9 +167,7 @@ async function refresh() {
       card.hidden=selected!==p.id;
       card.querySelector('h3').textContent = p.name;
       // Docker なしの道では保存場所を画面に出さない（「保存先を開く」で Finder に出る）。
-      card.querySelector('.path').textContent = data.native ? '' : p.root; card.querySelector('.path').hidden = data.native;
-      // ログイン情報の画面は Docker の中のサイト向け。Docker なしでは「管理画面を開く」でそのまま入れる。
-      card.querySelector('[data-action=login-info]').hidden = data.native;
+      card.querySelector('.path').textContent = p.native ? '' : p.root; card.querySelector('.path').hidden = Boolean(p.native);
       const status = card.querySelector('.status'); status.dataset.state = p.status;
       status.textContent = ({ running: '稼働中', stopped: '停止中', busy: '処理中', unknown: '未確認' })[p.status];
       let message = p.message;
@@ -163,7 +177,7 @@ async function refresh() {
       }
       card.querySelector('.message').textContent = message;
       const error = card.querySelector('.error'); error.hidden = !p.error;
-      error.textContent = !p.error ? '' : data.native ? '前の操作を完了できませんでした。アプリを開き直して、もう一度お試しください' : `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}`;
+      error.textContent = !p.error ? '' : p.native ? '前の操作を完了できませんでした。アプリを開き直して、もう一度お試しください' : `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}`;
       card.querySelector('[data-action=start]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'running';
       card.querySelector('[data-action=login-info]').disabled = data.busy || data.checking || p.status !== 'running';
       card.querySelector('[data-action=stop]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'stopped';

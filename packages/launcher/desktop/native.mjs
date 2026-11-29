@@ -135,16 +135,35 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
 }
 
 /** 動いているかを HTTP の応答だけで見る。 */
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/**
+ * 印の pid が、いまもこのサイトのために立てた PHP かを確かめる。
+ * Mac を再起動すると pid は別のプロセスに使い回されるので、生きているだけでは止めない・稼働中と言わない。
+ */
+export async function ownServer(pid, root) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  try {
+    const { stdout } = await exec('/bin/ps', ['-o', 'command=', '-p', String(pid)], { timeout: 3000 });
+    return stdout.includes(' -S 127.0.0.1:') && stdout.includes(join(root, 'public'));
+  } catch { return false; }
+}
+const killGroup = (pid) => { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* 既に止まっている */ } } };
+/** フォルダが消えた・名前が変わったときに、前の場所で動いていたサーバーを止める。 */
+export async function stopOrphan(pid, oldRoot) { if (await ownServer(pid, oldRoot)) killGroup(pid); }
+export async function nativeCredential(root) {
+  try {
+    const value = JSON.parse(await readFile(join(root, CREDENTIALS), 'utf8'));
+    return typeof value.email === 'string' && typeof value.password === 'string' ? { email: value.email, password: value.password } : null;
+  } catch { return null; }
+}
 export async function nativeStatus(root) {
   try {
     const { port, pid } = await readMark(root);
     // 番号だけで見ると、同じ番号で動いている別のものを「稼働中」と取り違える。自分が立てたサーバーかを先に見る。
-    if (!Number.isInteger(pid) || !alive(pid)) return { running: false };
+    if (!(await ownServer(pid, root))) return { running: false };
     // PHP が止まっても 200 を返すことがあるので、Laravel の応答確認の口を見る。
     const response = await fetch(`http://127.0.0.1:${port}/up`, { signal: AbortSignal.timeout(3000), redirect: 'manual' });
     const body = await response.text();
-    return response.status === 200 && !/Fatal error|Warning<\/b>/.test(body) ? { running: true, url: `http://127.0.0.1:${port}/` } : { running: false };
+    return response.status === 200 && !/Fatal error|Warning<\/b>/.test(body) ? { running: true, url: `http://127.0.0.1:${port}/`, pid } : { running: false, pid };
   } catch { return { running: false }; }
 }
 
@@ -175,15 +194,16 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
     if (child.exitCode !== null) break;
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
+  // 応答しないサーバーを残さない（押し直すたびに増えるのを防ぐ）。
+  killGroup(child.pid);
+  await writeMark(root, { version: mark.version, port });
   throw new Error('サイトを起動できませんでした。アプリを開き直してください');
 }
 
 export async function stopNativeSite(root) {
   const mark = await readMark(root);
-  if (Number.isInteger(mark.pid)) {
-    // 組み込みサーバーは子のプロセスを持つので、まとめて止める。
-    try { process.kill(-mark.pid, 'SIGTERM'); } catch { try { process.kill(mark.pid, 'SIGTERM'); } catch { /* 既に止まっている */ } }
-  }
+  // 組み込みサーバーは子のプロセスを持つので、まとめて止める。自分のサーバーでなければ触らない。
+  if (await ownServer(mark.pid, root)) killGroup(mark.pid);
   await writeMark(root, { version: mark.version, port: mark.port });
 }
 

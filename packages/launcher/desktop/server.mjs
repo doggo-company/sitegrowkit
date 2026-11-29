@@ -1,7 +1,8 @@
 // ローカル専用のサイト一覧。任意コマンド・任意ファイル配信は公開しない。
 import { createServer } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { readFile, writeFile, mkdir, rename, readdir, realpath, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, readdir, realpath, stat, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { fork, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
@@ -11,7 +12,7 @@ import { deploymentController } from './deploy-controller.mjs';
 import { serviceContainers } from './container-state.mjs';
 import { loginRecovery } from './login-recovery.mjs';
 import { welcomeState, checkWelcomeEnvironment, checkNativeEnvironment } from './welcome.mjs';
-import { cleanupUnfinished, createNativeSite, isNativeProject, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
+import { cleanupUnfinished, createNativeSite, isNativeProject, nativeCredential, stopOrphan, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const steps = {
@@ -61,8 +62,12 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     const root = await validProject(path);
     if (!root) return false;
     const id = idFor(root);
-    if (!projects.has(id)) projects.set(id, { id, root, name: basename(root), status: 'unknown', message: '状態を確認しています', checkedAt: null });
-    if (persist) {
+    if (!projects.has(id)) projects.set(id, { id, root, name: basename(root), status: 'unknown', message: '状態を確認しています', checkedAt: null, native: isNativeProject(root) });
+    if (persist) await save();
+    return true;
+  }
+  async function save() {
+    {
       // 同時の一覧更新も直列保存し、一時ファイルの競合を防ぐ。
       const paths = [...projects.values()].map(p => p.root);
       persistence = persistence.catch(() => {}).then(async () => {
@@ -73,7 +78,6 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
       });
       await persistence;
     }
-    return true;
   }
   try {
     const paths = JSON.parse(await readFile(registry, 'utf8'));
@@ -91,8 +95,15 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
   await discover();
   async function check(p) {
     if (p.status === 'busy') return;
+    if (p.native && !existsSync(p.root)) {
+      // Finder で名前を変えた・消した: 前の場所のサーバーを止め、一覧から外す（新しい名前は次の確認で拾う）。
+      await stopOrphan(p.pid, p.root);
+      projects.delete(p.id); await save().catch(() => {}); return;
+    }
     if (isNativeProject(p.root)) {
+      p.native = true;
       const state = await nativeStatus(p.root);
+      if (Number.isInteger(state.pid)) p.pid = state.pid;
       p.status = state.running ? 'running' : 'stopped'; p.message = state.running ? '稼働中' : '停止中';
       if (state.running) p.url = state.url; else delete p.url;
       p.checkedAt = Date.now(); return;
@@ -241,7 +252,12 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
           await add(root);
           const p = projects.get(idFor(await realpath(root)));
           creating = { ...creating, message: 'サイトを起動しています' };
-          await startNativeSite({ runtime: native, root: p.root, home, takenPorts: takenPorts() });
+          try { await startNativeSite({ runtime: native, root: p.root, home, takenPorts: takenPorts() }); }
+          catch (error) {
+            // 作ったばかりで中身はまだ見本だけなので、起動できなければ取り消す（押し直すたびにサイトが増えないように）。
+            projects.delete(p.id); await save().catch(() => {}); await rm(p.root, { recursive: true, force: true });
+            throw error;
+          }
           await check(p);
           created = { id: p.id };
         } catch (error) {
@@ -253,6 +269,7 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     if (url.pathname === '/api/admin' && native) {
       const p = projects.get(data?.id);
       if (!p || !isNativeProject(p.root)) return json(res, 404, { error: 'サイトが見つかりません' });
+      if (p.status !== 'running') return json(res, 409, { error: 'サイトを起動してから、もう一度お試しください' });
       try { return json(res, 200, { url: await nativeLoginLink({ runtime: native, root: p.root, home }) }); }
       catch { return json(res, 409, { error: 'サイトを起動してから、もう一度お試しください' }); }
     }
@@ -276,6 +293,13 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     const p = projects.get(data?.id);
     if (!p) return json(res, 404, { error: 'サイトが見つかりません' });
     // 秘密情報は通常の状態配信に混ぜず、本人が操作したPOSTだけに返す。
+    if (native && p.native && (url.pathname === '/api/login-info' || url.pathname === '/api/login-reset')) {
+      // Docker なしのサイト: アプリが用意した最初のメールアドレスとパスワードを見せる。再設定は「管理画面を開く」から入って行う。
+      if (url.pathname === '/api/login-reset') return json(res, 409, { error: '「管理画面を開く」から入り、アカウントの設定でパスワードを変えてください' });
+      const initial = await nativeCredential(p.root);
+      if (!initial) return json(res, 409, { error: 'ログイン情報が見つかりません。「管理画面を開く」から入ってください' });
+      return json(res, 200, { accounts: [{ name: '管理者', email: initial.email }], initial, loginUrl: p.url ? `${p.url}login` : '', native: true });
+    }
     if (url.pathname === '/api/login-info' || url.pathname === '/api/login-reset') {
       if (data.target !== 'local') return json(res, 403, { error: 'ローカルサイト専用の操作です' });
       if (busy || wizardBusy || wizard || scan || p.status !== 'running') return json(res, 409, { error: 'サイトが稼働中になり、他の処理が終わってからお試しください' });

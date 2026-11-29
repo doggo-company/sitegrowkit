@@ -4,9 +4,10 @@
 // 2. 公開側のトップが 200・画面のエラー 0・秘密のファイルは 600
 // 3. 停止 → 停止中、起動 → 稼働中、管理画面を開く → ログイン無しで入れる
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, stat, readFile, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, stat, readFile, mkdir, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../../template/package.json', import.meta.url));
@@ -101,6 +102,62 @@ try {
     await again.screenshot({ path: join(shots, '9-error.png') });
   } finally { await chmod(db, 0o600); }
   errors.splice(0, errors.length, ...errors.filter(e => !e.includes('status of 500')));
+
+  // ログイン情報: アプリが用意したメールアドレスとパスワードが見え、Docker 向けの再設定は出ない。
+  await page.bringToFront();
+  const card1 = page.locator(`#projects [data-id="${id}"]`);
+  await page.locator(`#site-nav button:has-text("my-site")`).first().click();
+  await card1.locator('[data-action=login-info]').click();
+  await page.locator('#login-content').waitFor({ state: 'visible', timeout: 10000 });
+  const cred = JSON.parse(await readFile(join(siteRoot, '.agentcms/local/admin-credentials.json'), 'utf8'));
+  assert.equal(await page.locator('#login-email').inputValue(), cred.email);
+  assert.equal(await page.locator('#login-password').inputValue(), cred.password);
+  assert(await page.locator('#login-dialog .login-reset').isHidden(), 'Docker 向けの再設定が出ている');
+  await page.screenshot({ path: join(shots, '10-login-info.png') });
+  await page.locator('#login-close').click();
+
+  // 自分のサーバーでない pid は止めない・稼働中と言わない（Mac の再起動で pid は使い回される）。
+  const decoy = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  const markFile = join(siteRoot, '.agentcms/local/native.json');
+  const realMark = await readFile(markFile, 'utf8');
+  assert.equal((await api('stop', { id })).status, 202); await until('stopped');
+  await writeFile(markFile, JSON.stringify({ ...JSON.parse(realMark), pid: decoy.pid }));
+  await until('stopped');
+  // 画面の「停止」と同じ口で止めても、身代わりのプロセスには触らない。
+  assert.equal((await api('stop', { id })).status, 202); await until('stopped');
+  assert.equal(decoy.exitCode, null, '別のプロセスを止めた'); assert.equal(decoy.signalCode, null, '別のプロセスを止めた');
+  decoy.kill();
+  assert.equal((await api('admin', { id })).status, 409, '停止中なのにログインリンクを出した');
+  errors.splice(0, errors.length, ...errors.filter(e => !e.includes('status of 409'))); // わざと起こした 409
+
+  // Finder で名前を変える: 前の名前のカードは消え、前の場所のサーバーは止まり、新しい名前で起動できる。
+  assert.equal((await api('start', { id })).status, 202); await until('running');
+  const runningPid = JSON.parse(await readFile(markFile, 'utf8')).pid;
+  const renamed = join(dirname(siteRoot), 'cafe-site');
+  await rename(siteRoot, renamed);
+  for (let i = 0; i < 40; i++) { await app.refresh(); s = await state(); if (!s.projects.some(p => p.id === id)) break; await page.waitForTimeout(500); }
+  assert(!s.projects.some(p => p.id === id), '前の名前のカードが残っている');
+  let gone = false; for (let i = 0; i < 20 && !gone; i++) { try { process.kill(runningPid, 0); await page.waitForTimeout(250); } catch { gone = true; } }
+  assert(gone, '前の場所のサーバーが残っている');
+  const moved = s.projects.find(p => p.root.endsWith('/cafe-site'));
+  assert(moved, '新しい名前のサイトが一覧に無い');
+  assert.equal((await api('start', { id: moved.id })).status, 202); await until('running', moved.id);
+  siteRoot = moved.root;
+
+  // 前からある Docker 型のサイトは、これまでどおり場所とログイン情報の口を出す。
+  const dockerSite = join(home, 'SiteGrowKit Projects', 'old-docker-site');
+  await mkdir(join(dockerSite, '.agentcms'), { recursive: true });
+  for (const f of ['artisan', 'docker-compose.yml', '.agentcms/architecture.md']) await writeFile(join(dockerSite, f), '');
+  await app.refresh(); await page.waitForTimeout(2500); s = await state();
+  const docker = s.projects.find(p => p.name === 'old-docker-site');
+  assert(docker && !docker.native, 'Docker 型のサイトを Docker なしと取り違えた');
+  await page.locator('#site-nav button:has-text("old-docker-site")').click();
+  const dockerCard = page.locator(`#projects [data-id="${docker.id}"]`);
+  await dockerCard.waitFor({ state: 'visible', timeout: 10000 });
+  await page.screenshot({ path: join(shots, '11-docker-card.png') });
+  assert(await dockerCard.locator('.path').isVisible(), 'Docker 型のサイトの場所が消えた');
+  assert(await dockerCard.locator('[data-action=login-info]').isVisible(), 'Docker 型のサイトのログイン情報が消えた');
+  await rm(dockerSite, { recursive: true, force: true });
   assert.deepEqual(errors, [], '画面のエラー');
   // 知らないサイトには1回きりのリンクを出さない（この 404 はわざと起こすので、上で数え終えてから）。
   assert.equal((await api('admin', { id: 'nope' })).status, 404);
@@ -130,4 +187,27 @@ try {
     assert.equal(await readFile(join(base, 'keep-me/note.txt'), 'utf8'), 'x', '印の無いフォルダを消した');
   } finally { await again.close(); await rm(crashed, { recursive: true, force: true }); }
   console.log('✔ 作りかけの片付け: 印のある作りかけだけを消しました');
+}
+
+// 作成の途中（データを入れるところ）で失敗したら、作りかけを残さず、日本語で伝える。
+{
+  const failing = await mkdtemp(join(tmpdir(), 'sgk-native-fail-'));
+  const wrapper = join(failing, 'php-fails-on-migrate.sh');
+  await writeFile(wrapper, `#!/bin/sh\nfor a in "$@"; do [ "$a" = migrate ] && exit 1; done\nexec "${php}" "$@"\n`, { mode: 0o755 });
+  const fhome = join(failing, 'home'); await mkdir(fhome);
+  const failApp = await startDesktop({ appDir, home: fhome, native: { php: wrapper, template, args: phpArgs }, openExternal: async () => ({ opened: true }) });
+  const fbrowser = await chromium.launch();
+  try {
+    const fpage = await fbrowser.newPage(); await fpage.goto(failApp.url);
+    const result = await fpage.evaluate(async () => {
+      const r = await fetch('/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-sitegrowkit-desktop': '1' }, body: '{}' });
+      if (r.status !== 202) return { status: r.status };
+      for (let i = 0; i < 120; i++) { await new Promise(res => setTimeout(res, 500)); const s = await (await fetch('/api/state')).json(); if (s.created) return s; }
+      return { timeout: true };
+    });
+    assert.match(result.created?.error ?? '', /^サイトを作れませんでした/, JSON.stringify(result));
+    assert.equal(result.projects.length, 0, '失敗したのに一覧に残った');
+    assert.deepEqual(await readdir(join(fhome, 'SiteGrowKit Projects')), [], '作りかけが残った');
+  } finally { await fbrowser.close(); await failApp.close(); await rm(failing, { recursive: true, force: true }); }
+  console.log('✔ 作成の失敗: 作りかけを残さず、日本語で伝えました');
 }
