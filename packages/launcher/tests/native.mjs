@@ -112,8 +112,46 @@ try {
   const cred = JSON.parse(await readFile(join(siteRoot, '.agentcms/local/admin-credentials.json'), 'utf8'));
   assert.equal(await page.locator('#login-email').inputValue(), cred.email);
   assert.equal(await page.locator('#login-password').inputValue(), cred.password);
-  assert(await page.locator('#login-dialog .login-reset').isHidden(), 'Docker 向けの再設定が出ている');
   await page.screenshot({ path: join(shots, '10-login-info.png') });
+
+  // パスワードを忘れた: メールを送らずに、アプリから再設定画面を開いて新しいパスワードに変えられる。
+  const siteUrl = `http://127.0.0.1:${JSON.parse(await readFile(join(siteRoot, '.agentcms/local/native.json'), 'utf8')).port}/`;
+  assert(await page.locator('#login-dialog .login-reset').isVisible(), '再設定の欄が出ていない');
+  assert(await page.locator('#login-reset').isDisabled(), '確認のチェック前に押せる');
+  await page.locator('#login-confirm').check();
+  const [resetTab] = await Promise.all([ctx.waitForEvent('page'), page.locator('#login-reset').click()]);
+  await resetTab.waitForURL(/\/reset-password\/[^/?]+\?email=/, { timeout: 15000 });
+  assert.equal(new URL(resetTab.url()).origin, new URL(siteUrl).origin, '再設定画面が別のサイトを向いている');
+  const newPassword = `Sgk-${Date.now()}-reset!`;
+  await resetTab.locator('input[name=password]').fill(newPassword);
+  await resetTab.locator('input[name=password_confirmation]').fill(newPassword);
+  await resetTab.locator('button[type=submit]').click();
+  await resetTab.waitForURL((u) => !u.pathname.startsWith('/reset-password'), { timeout: 15000 });
+  await resetTab.screenshot({ path: join(shots, '12-reset-done.png') });
+  await resetTab.close();
+  // 新しいパスワードで入れて、前のパスワードでは入れない（別の cookie で確かめる）。
+  const loginCtx = await browser.newContext();
+  try {
+    const login = await loginCtx.newPage();
+    const tryLogin = async (password) => {
+      await login.goto(new URL('/login', siteUrl).href);
+      await login.locator('input[name=email]').fill(cred.email);
+      await login.locator('input[name=password]').fill(password);
+      await login.locator('button[type=submit]').click();
+      await login.waitForLoadState('networkidle');
+      return new URL(login.url()).pathname;
+    };
+    assert.equal(await tryLogin(cred.password), '/login', '前のパスワードで入れてしまう');
+    assert.notEqual(await tryLogin(newPassword), '/login', '新しいパスワードで入れない');
+  } finally { await loginCtx.close(); }
+  // ログイン画面の「パスワードを忘れた」は、送ったふりをせずアプリを案内する。
+  const forgot = await ctx.newPage();
+  await forgot.goto(new URL('/forgot-password', siteUrl).href);
+  await forgot.locator('[data-test=desktop-native-reset-guide]').waitFor({ timeout: 10000 });
+  assert.equal(await forgot.locator('input[name=email]').count(), 0, 'メールの入力欄が出ている');
+  await forgot.screenshot({ path: join(shots, '13-forgot.png') });
+  await forgot.close();
+  await page.bringToFront();
   await page.locator('#login-close').click();
 
   // 自分のサーバーでない pid は止めない・稼働中と言わない（Mac の再起動で pid は使い回される）。

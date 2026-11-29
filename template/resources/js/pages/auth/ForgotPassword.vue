@@ -12,13 +12,13 @@ import { email } from '@/routes/password';
 defineOptions({
     layout: {
         title: 'パスワードの再設定',
-        description:
-            '登録済みのメールアドレスへ、再設定用のリンクをお送りします',
+        description: '新しいパスワードを決め直します',
     },
 });
 
 defineProps<{
     status?: string;
+    desktopNative?: boolean;
 }>();
 </script>
 
@@ -33,7 +33,20 @@ defineProps<{
     </div>
 
     <div class="space-y-6">
-        <Form v-bind="email.form()" v-slot="{ errors, processing }">
+        <div
+            v-if="desktopNative"
+            class="space-y-3 rounded-md border p-4 text-sm"
+            data-test="desktop-native-reset-guide"
+        >
+            <p class="font-medium">このサイトからはメールを送りません</p>
+            <p>
+                このパソコンの SiteGrowKit
+                アプリで作ったサイトです。アプリのサイト一覧で「ログイン情報・再設定」を押し、「再設定画面を開く」から新しいパスワードを決めてください。
+            </p>
+            <p class="text-muted-foreground">記事や画像はそのまま残ります。</p>
+        </div>
+
+        <Form v-else v-bind="email.form()" v-slot="{ errors, processing }">
             <div class="grid gap-2">
                 <Label for="email">メールアドレス</Label>
                 <Input

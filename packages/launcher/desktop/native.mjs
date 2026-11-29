@@ -7,6 +7,7 @@ import { chmod, cp, mkdir, readdir, readFile, realpath, rename, rm, symlink, wri
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { nativeLoginReset } from './login-recovery.mjs';
 
 const exec = promisify(execFile);
 export const NATIVE_MARK = '.agentcms/local/native.json';
@@ -282,4 +283,11 @@ export async function nativeLoginLink({ runtime, root, home }) {
   const last = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   if (!LINK_RE.test(last) || new URL(last).port !== String(port)) throw new Error('ログイン用のリンクを作れませんでした');
   return last;
+}
+
+/** 「パスワードを忘れた」の受け口。外へメールを送らず、この PC のサイトの再設定画面を開くリンクを作る。 */
+export async function nativePasswordReset({ runtime, root, home }, data) {
+  const { port } = await reconcileMark(root);
+  const runner = { command: runtime.php, args: [...(runtime.args ?? []), '-d', 'memory_limit=512M'], env: phpEnv(home), missing: 'サイトを起動してから、もう一度お試しください' };
+  return nativeLoginReset({ root, port, runner }, data);
 }

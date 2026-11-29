@@ -35,9 +35,9 @@ async function openLogin(id) {
     if (!result.accounts.length) { $('login-notice').textContent = '有効な管理者が見つかりません。サイトのオーナーに確認してください';return; }
     if (result.initial) $('login-account').value = result.initial.email;
     selectLoginAccount(); $('login-open').href = result.loginUrl;
-    // Docker なしのサイトは、アプリが最初に用意したパスワードを出す（確かめはしない）。再設定は管理画面の中で行う。
-    document.querySelector('#login-dialog .login-reset').hidden = Boolean(result.native);
-    $('login-title').textContent = result.native ? 'ログイン情報' : 'ログイン情報・再設定';
+    // Docker なしのサイトは、アプリが最初に用意したパスワードを出す（確かめはしない）。忘れたときの再設定はどちらのサイトでもここから（メールは送らない）。
+    document.querySelector('#login-dialog .login-reset').hidden = false;
+    $('login-title').textContent = 'ログイン情報・再設定';
     $('initial-section').querySelector('p').textContent = result.native ? 'アプリが最初に用意したパスワードです。管理画面で変えた場合は、変えたものを使ってください。' : 'このパスワードで現在もログインできることを確認しています。';
     $('login-content').hidden = false; $('login-notice').textContent = ''; armLoginExpiry();
   } catch (error) {if (request === loginRequest) $('login-notice').textContent = error.message;}
@@ -175,7 +175,7 @@ async function refresh() {
       // Docker なしの道では保存場所を画面に出さない（「保存先を開く」で Finder に出る）。
       card.querySelector('.path').textContent = p.native ? '' : p.root; card.querySelector('.path').hidden = Boolean(p.native);
       // Docker なしのサイトに再設定の口は無いので、ボタンは「ログイン情報」とだけ書く。
-      card.querySelector('[data-action=login-info]').textContent = p.native ? 'ログイン情報' : 'ログイン情報・再設定';
+      card.querySelector('[data-action=login-info]').textContent = 'ログイン情報・再設定';
       const status = card.querySelector('.status'); status.dataset.state = p.status;
       status.textContent = ({ running: '稼働中', stopped: '停止中', busy: '処理中', unknown: '未確認' })[p.status];
       let message = p.message;
