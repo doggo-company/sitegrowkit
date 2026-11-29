@@ -123,8 +123,21 @@ useLeaveGuard(() => form.isDirty && !form.processing);
                 <Input
                     id="page-title"
                     v-model="form.title"
+                    aria-describedby="page-title-help"
                     data-testid="page-title-input"
                 />
+                <!--
+                    Elementor などに慣れた人は、ここを変えると本文の見出しも変わると思う
+                    （初回セットアップの試し 2026-11-29: 見本のタイトルを変えたらタブの名前だけ変わって迷った）。
+                    何に出るのかをここで言う。
+                -->
+                <p
+                    id="page-title-help"
+                    class="text-sm text-muted-foreground"
+                    data-testid="page-title-help"
+                >
+                    ブラウザのタブと検索結果に出る名前です。本文の大きな見出しは、これとは別に入れます。
+                </p>
                 <InputError :message="form.errors.title" />
                 <p
                     v-if="replacingSample"

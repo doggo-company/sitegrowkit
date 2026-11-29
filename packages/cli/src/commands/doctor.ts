@@ -533,7 +533,33 @@ function projectChecks(projectRoot: string, dockerReady: boolean): Check[] {
  * 「うまくいかないときは先にこれを回す」と `npx` の 1 行を置いてある。
  * **判定と案内は 2 つで 1 組**で、どちらか片方では届かない。
  */
-export function globalInstallCheck(prefixOverride?: string): CheckResult {
+/**
+ * PATH を書き足すファイル（初回セットアップの試し 2026-11-29）。
+ *
+ * 以前は誰にでも `~/.bashrc` を案内していた。Mac の標準は zsh なので、
+ * 書いた窓では動いても **新しい窓を開くと `agentcms: command not found`** になった。
+ * zsh には `~/.zprofile` を案内する（ログインシェルが読む。Mac のターミナルの
+ * 新しい窓はログインシェルとして起動する）。`.zshrc` にしないのは、
+ * `zsh -l -c` のような対話でない起動では読まれないため。
+ *
+ * どの shell かは `$SHELL` の名前で見る。分からないときは Mac なら zsh、
+ * それ以外は bash とみなす（WSL2 / Linux の既定）。**試験は渡して呼ぶ**。
+ */
+export function pathProfileFor(
+  shell: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const name = (shell ?? "").split("/").pop() ?? "";
+  if (name === "zsh") return "~/.zprofile";
+  if (name === "bash") return "~/.bashrc";
+
+  return platform === "darwin" ? "~/.zprofile" : "~/.bashrc";
+}
+
+export function globalInstallCheck(
+  prefixOverride?: string,
+  shellOverride?: string,
+): CheckResult {
   const name = "グローバル導入先の書き込み";
 
   if (prefixOverride === undefined && !commandExists("npm")) {
@@ -595,12 +621,17 @@ export function globalInstallCheck(prefixOverride?: string): CheckResult {
     return failResult(name, {
       what: `グローバル導入先へ書き込みできません（${target}）`,
       why: "`npm install -g agent-cms-kit-*.tgz` が権限エラーで失敗します（README_FIRST §4）",
-      fix: [
-        "導入先をユーザー領域へ移してください（sudo は不要になります）:",
-        "  npm config set prefix ~/.npm-global",
-        '  echo \'export PATH="$HOME/.npm-global/bin:$PATH"\' >> ~/.bashrc',
-        "  source ~/.bashrc",
-      ].join("\n"),
+      fix: (() => {
+        const profile = pathProfileFor(shellOverride ?? process.env.SHELL);
+
+        return [
+          "導入先をユーザー領域へ移してください（sudo は不要になります）:",
+          "  npm config set prefix ~/.npm-global",
+          `  echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ${profile}`,
+          `  source ${profile}`,
+          `（${profile} はターミナルの新しい窓を開いたときに読まれるファイルです。こちらに書くと、新しい窓でも agentcms が使えます）`,
+        ].join("\n");
+      })(),
     });
   }
 }

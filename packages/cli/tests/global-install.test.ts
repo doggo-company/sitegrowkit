@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { globalInstallCheck } from "../src/commands/doctor.js";
+import { globalInstallCheck, pathProfileFor } from "../src/commands/doctor.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -176,4 +176,70 @@ describe("グローバル導入先の書き込み（npm.global_writable）", () 
     expect(fn).toContain("rmSync(probe)");
     expect(fn).not.toContain("accessSync");
   });
+});
+
+/**
+ * PATH をどのファイルに書くか（初回セットアップの試し 2026-11-29）。
+ *
+ * Mac 標準の zsh に `~/.bashrc` を案内していたので、新しい窓を開くと
+ * `agentcms: command not found` になった。zsh には `~/.zprofile` を出す。
+ */
+describe("PATH を書き足すファイル", () => {
+  const unwritable = (): string => {
+    const prefix = mkdtempSync(join(tmpdir(), "agentcms-global-sh-"));
+    mkdirSync(join(prefix, "lib", "node_modules"), { recursive: true });
+    chmodSync(join(prefix, "lib", "node_modules"), 0o555);
+
+    return prefix;
+  };
+
+  const cleanup = (prefix: string): void => {
+    chmodSync(join(prefix, "lib", "node_modules"), 0o755);
+    rmSync(prefix, { recursive: true, force: true });
+  };
+
+  it("zsh なら ~/.zprofile", () => {
+    expect(pathProfileFor("/bin/zsh", "darwin")).toBe("~/.zprofile");
+    expect(pathProfileFor("/usr/bin/zsh", "linux")).toBe("~/.zprofile");
+  });
+
+  it("bash なら ~/.bashrc", () => {
+    expect(pathProfileFor("/bin/bash", "linux")).toBe("~/.bashrc");
+  });
+
+  it("shell が分からなければ、Mac は zsh・それ以外は bash とみなす", () => {
+    expect(pathProfileFor(undefined, "darwin")).toBe("~/.zprofile");
+    expect(pathProfileFor(undefined, "linux")).toBe("~/.bashrc");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "zsh の人に、落ちたときの直し方で .bashrc を出さない",
+    () => {
+      const prefix = unwritable();
+      try {
+        const fix = globalInstallCheck(prefix, "/bin/zsh").failure?.fix ?? "";
+
+        expect(fix).toContain(">> ~/.zprofile");
+        expect(fix).toContain("source ~/.zprofile");
+        expect(fix).not.toContain(".bashrc");
+      } finally {
+        cleanup(prefix);
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "bash の人には、これまでどおり .bashrc を出す",
+    () => {
+      const prefix = unwritable();
+      try {
+        const fix = globalInstallCheck(prefix, "/bin/bash").failure?.fix ?? "";
+
+        expect(fix).toContain(">> ~/.bashrc");
+        expect(fix).not.toContain(".zprofile");
+      } finally {
+        cleanup(prefix);
+      }
+    },
+  );
 });
