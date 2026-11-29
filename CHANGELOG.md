@@ -21,6 +21,7 @@ SiteGrowKit の変更履歴です。
 - 同梱の PHP は static-php-cli で作り、sha256 を `packages/launcher/runtime/runtime-manifest.json` に固定しています
 - 配る DMG を作る `scripts/sign-macos-desktop.mjs` を足しました。中の Node と PHP を hardened runtime で署名し（JIT を使う2つにだけ `allow-jit`）、アプリと DMG をそれぞれ公証して記録を添付します。手順は `docs/RELEASING_MAC.md`（リポジトリにあります）
 - 対象は macOS 13 以降の Apple シリコンの Mac です
+- Docker なしのサイトでも、アプリの「ログイン情報・再設定」→「再設定画面を開く」で、メールを送らずにパスワードを決め直せます（標準の再設定トークンを同梱の PHP で発行）。ログイン画面の「パスワードを忘れた」は、メールの欄を出さずにこの手順を案内します
 - まだのこと: Mac アプリで作ったサイトをアプリの画面からステージング・本番へ出すこと。Windows の Docker なしのアプリ
 
 ## 未リリース — Docker の入った VPS へ出せるようにしました
