@@ -24,6 +24,8 @@ export const CUSTOMER_DOCS = [
   "TROUBLESHOOTING.md",
   "MAINTENANCE.md",
   "AI_AGENTS.md",
+  // アプリの「AI をつなぐ」の決めごと（できないこと・鍵の置き場所）も利用者へ届ける。
+  "AI_CONNECT.md",
   "PROJECT_STRUCTURE.md",
   "UPGRADING.md",
   "MIGRATE_FROM_WORDPRESS.md",
