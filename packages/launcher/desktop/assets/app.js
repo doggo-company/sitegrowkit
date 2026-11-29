@@ -196,6 +196,7 @@ async function refresh() {
       card.querySelector('.checked').textContent = p.checkedAt ? `最終確認 ${new Date(p.checkedAt).toLocaleTimeString('ja-JP')}` : '状態を確認中';
     }
     const current=data.projects.find(p=>p.id===selected);
+    document.querySelector('.environments').hidden=Boolean(current?.native);
     $('site-title').textContent=current?.name||'サイトを育てよう';
     $('site-description').textContent=current?'つくったあとも 大切に育てる':'小さなアイデアから あなたのサイトを育てよう';
     if(environment!=='local'&&selected) await refreshRemote();
@@ -213,6 +214,8 @@ function select(id,env) {
   selected=id;environment=env;remoteKey='';remoteState=null;
   form.hidden=env!=='local';
   $('local-panel').hidden=env!=='local';$('remote-panel').hidden=env==='local';
+  // Docker なしのサイトの公開（ステージング・本番）はまだ無いので、切り替えを出さない。
+  document.querySelector('.environments').hidden=Boolean(siteState?.projects.find(p=>p.id===id)?.native);
   for(const b of document.querySelectorAll('[data-env]')) b.setAttribute('aria-pressed',String(b.dataset.env===env));
   $('review').hidden=true;$('operation').hidden=true;$('remote-notice').textContent='';
   void refresh();

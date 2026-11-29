@@ -147,6 +147,32 @@ try {
   await page.waitForTimeout(2500);
   assert.equal(await page.locator('#site-nav button', { hasText: /^my-site$/ }).count(), 0, '前の名前の見出しが画面に残っている');
 
+  // Docker なしのサイトには、まだ無い公開の切り替えを出さない。
+  assert(await page.locator('.environments').isHidden(), 'Docker なしのサイトにステージング・本番の切り替えが出ている');
+
+  // Finder の「複製」: 複製のカードは元を操作しない（番号も cookie も分かれる）。
+  const copyRoot = join(dirname(siteRoot), 'カフェ サイト のコピー');
+  await new Promise((res, rej) => execFile('/bin/cp', ['-Rp', siteRoot, copyRoot], e => (e ? rej(e) : res())));
+  let copy; for (let i = 0; i < 40 && !copy; i++) { await app.refresh(); s = await state(); copy = s.projects.find(p => p.root.endsWith('/カフェ サイト のコピー')); if (!copy) await page.waitForTimeout(500); }
+  assert(copy, '複製が一覧に出ない');
+  await until('stopped', copy.id); await until('running', moved.id);
+  assert.equal((await api('stop', { id: copy.id })).status, 202); await until('stopped', copy.id);
+  await until('running', moved.id);
+  assert.equal((await api('start', { id: copy.id })).status, 202); await until('running', copy.id);
+  const copyEnv = await readFile(join(copyRoot, '.env'), 'utf8'), origEnv = await readFile(join(siteRoot, '.env'), 'utf8');
+  const pick = (t, k) => t.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1];
+  assert.notEqual(pick(copyEnv, 'APP_PORT'), pick(origEnv, 'APP_PORT'), '複製と元が同じ番号');
+  assert.notEqual(pick(copyEnv, 'SESSION_COOKIE'), pick(origEnv, 'SESSION_COOKIE'), '複製と元が同じ cookie 名');
+  assert.equal((await api('stop', { id: copy.id })).status, 202); await until('stopped', copy.id);
+  await until('running', moved.id);
+  await rm(copyRoot, { recursive: true, force: true });
+
+  // 403 などの画面も日本語で、英語の「Forbidden」を出さない。
+  const forbidden = await again.goto(new URL('/storage/nope.png', again.url()).href);
+  assert(forbidden.status() >= 400 && forbidden.status() < 500);
+  assert(!/Forbidden|Not Found/.test(await forbidden.text()), `英語の ${forbidden.status()} 画面`);
+  errors.splice(0, errors.length, ...errors.filter(e => !/status of 40[34]/.test(e)));
+
   // 親の PHP だけ落ちて子が残っても、番号を握ったまま残さない。
   const tagMark = JSON.parse(await readFile(join(siteRoot, '.agentcms/local/native.json'), 'utf8'));
   process.kill(tagMark.pid, 'SIGKILL');

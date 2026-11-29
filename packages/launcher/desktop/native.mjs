@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, cp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -31,7 +31,9 @@ const STAGING = /^\.[^/]*\.creating-\d+$/;
 export async function reservedPorts(base) {
   const ports = new Set();
   for (const name of await readdir(base).catch(() => [])) {
-    try { const { port } = await readMark(join(base, name)); if (Number.isInteger(port)) ports.add(port); } catch { /* 印の無いフォルダ */ }
+    try { const { port } = await readMark(join(base, name)); if (Number.isInteger(port)) ports.add(port); continue; } catch { /* 印の無いフォルダ */ }
+    // 前からある Docker 型のサイトの番号も取らない（止まっていても、起動したときにぶつかる）。
+    try { const port = Number((await readFile(join(base, name, '.env'), 'utf8')).match(/^APP_PORT=(\d+)$/m)?.[1]); if (Number.isInteger(port) && port > 0) ports.add(port); } catch { /* .env が無い */ }
   }
   return ports;
 }
@@ -90,6 +92,32 @@ async function artisan(runtime, root, home, args, timeout = 120000) {
   return exec(runtime.php, [...(runtime.args ?? []), '-d', 'memory_limit=512M', 'artisan', ...args], { cwd: root, env: phpEnv(home), timeout, maxBuffer: 4 * 1024 * 1024 });
 }
 const readMark = async (root) => JSON.parse(await readFile(join(root, NATIVE_MARK), 'utf8'));
+
+/**
+ * 印に書いた場所と、いまの場所が違うとき（Finder で名前を変えた・動かした・複製した）に印を合わせる。
+ * - 元の場所にまだサイトがある → 複製。サーバーも番号も cookie も元と分ける（元を操作しない）
+ * - 元の場所に無い → 移動。前の場所を配っていたサーバーを止める（場所が変わると画像や画面の部品が 404 になる）
+ */
+async function reconcileMark(root) {
+  const mark = await readMark(root);
+  const here = await realpath(root);
+  if (mark.root === here) return mark;
+  if (typeof mark.root !== 'string') { const next = { ...mark, root: here }; await writeMark(root, next); return next; }
+  const copied = existsSync(join(mark.root, NATIVE_MARK));
+  if (!copied && await ownServer(mark.pid, null, mark)) killGroup(mark.pid);
+  const next = { version: mark.version, port: mark.port, root: here };
+  if (copied) {
+    const reserved = await reservedPorts(dirname(here));
+    next.port = await freePort(FIRST_PORT, reserved);
+    let env = await readFile(join(root, '.env'), 'utf8');
+    env = setEnv(env, 'APP_URL', `http://127.0.0.1:${next.port}`);
+    env = setEnv(env, 'APP_PORT', String(next.port));
+    env = setEnv(env, 'SESSION_COOKIE', `sitegrowkit_${randomBytes(6).toString('hex')}_session`);
+    await writeFile(join(root, '.env'), env, { mode: 0o600 });
+  }
+  await writeMark(root, next);
+  return next;
+}
 const writeMark = (root, mark) => writeFile(join(root, NATIVE_MARK), JSON.stringify(mark) + '\n', { mode: 0o600 });
 
 /**
@@ -132,7 +160,7 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
     // storage:link と同じ置き場所へ、フォルダを動かしても切れない相対のリンクを張る。
     if (!existsSync(join(root, 'public/storage'))) await symlink('../storage/app/public', join(root, 'public/storage'));
     await chmod(join(root, 'database/database.sqlite'), 0o600);
-    await writeMark(root, { version: 1, port });
+    await writeMark(root, { version: 1, port, root: await realpath(root) });
     return { root, port };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
@@ -174,7 +202,7 @@ export async function nativeCredential(root) {
 }
 export async function nativeStatus(root) {
   try {
-    const mark = await readMark(root);
+    const mark = await reconcileMark(root);
     const { port, pid } = mark;
     // 番号だけで見ると、同じ番号で動いている別のものを「稼働中」と取り違える。自分が立てたサーバーかを先に見る。
     if (!(await ownServer(pid, root, mark))) return { running: false };
@@ -189,7 +217,7 @@ export async function nativeStatus(root) {
 
 /** PHP の組み込みサーバーで起動し、トップが 200 を返すまで待つ。 */
 export async function startNativeSite({ runtime, root, home, takenPorts = new Set(), timeout = 30000 }) {
-  const mark = await readMark(root);
+  const mark = await reconcileMark(root);
   if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${mark.port}/` };
   // アプリを閉じている間に名前を変えた・親が落ちた、などで残った前の組を先に止める。
   if (await ownServer(mark.pid, root, mark)) { killGroup(mark.pid); await new Promise((resolve) => setTimeout(resolve, 500)); }
@@ -210,7 +238,7 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
     cwd: join(root, 'public'), env: { ...phpEnv(home), PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore', detached: true,
   });
   child.unref();
-  await writeMark(root, { version: mark.version, port, pid: child.pid, tag });
+  await writeMark(root, { version: mark.version, port, root: mark.root, pid: child.pid, tag });
   const until = Date.now() + timeout;
   while (Date.now() < until) {
     if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${port}/` };
@@ -219,20 +247,21 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
   }
   // 応答しないサーバーを残さない（押し直すたびに増えるのを防ぐ）。
   killGroup(child.pid);
-  await writeMark(root, { version: mark.version, port });
+  await writeMark(root, { version: mark.version, port, root: mark.root });
   throw new Error('サイトを起動できませんでした。アプリを開き直してください');
 }
 
 export async function stopNativeSite(root) {
-  const mark = await readMark(root);
+  // 複製のカードで「停止」を押しても、元のサイトのサーバーは止めない。
+  const mark = await reconcileMark(root);
   // 組み込みサーバーは子のプロセスを持つので、まとめて止める。自分のサーバーでなければ触らない。
   if (await ownServer(mark.pid, root, mark)) killGroup(mark.pid);
-  await writeMark(root, { version: mark.version, port: mark.port });
+  await writeMark(root, { version: mark.version, port: mark.port, root: mark.root });
 }
 
 /** 1回きりのログインリンク。この PC の同じサイト宛て以外は返さない。 */
 export async function nativeLoginLink({ runtime, root, home }) {
-  const { port } = await readMark(root);
+  const { port } = await reconcileMark(root);
   const { stdout } = await artisan(runtime, root, home, ['agentcms:login-link'], 30000);
   const last = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   if (!LINK_RE.test(last) || new URL(last).port !== String(port)) throw new Error('ログイン用のリンクを作れませんでした');
