@@ -49,7 +49,7 @@ AI エージェントと開発する場合は、お使いの AI コーディン�
 > **うまくいかないときは、先にこれを 1 行だけ回してください**(導入せずに環境だけ調べます):
 > `npx --yes --package ./agent-cms-kit-<version>.tgz agentcms doctor`
 > 次の §4 の `npm install -g` が **permission で転ぶ環境**(WSL2 で Node を apt から入れた場合など)でも、これは動きます。「グローバル導入先の書き込み」に ✖ が出たら、その行の「修正」に従ってください。
-> 「修正」に出る PATH の書き足し先は、お使いのシェルに合わせて変わります(Mac 標準の zsh なら `~/.zprofile`、bash なら `~/.bashrc`)。書いたあと、ターミナルの**新しい窓**で `agentcms --version` が出れば完了です。
+> 「修正」に出る PATH の書き足し先は、お使いのシェルに合わせて変わります(Mac 標準の zsh なら `~/.zprofile`、Mac の bash なら `~/.bash_profile`、それ以外の bash なら `~/.bashrc`。どれを使っているかは `echo $SHELL` で分かります)。書いたあと、ターミナルの**新しい窓**で `agentcms --version` が出れば完了です。
 
 ## 4. インストール
 

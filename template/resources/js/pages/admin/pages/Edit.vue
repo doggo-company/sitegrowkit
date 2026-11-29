@@ -33,6 +33,8 @@ const props = defineProps<{
     /** 公開済みで、まだトップに選んでいないページ */
     frontPageOffer?: boolean;
     frontPageSelected?: boolean;
+    /** このページのタイトルが公開ページの上の帯にも出るか（サーバーが `bandFor()` で判定） */
+    titleInBand?: boolean;
 }>();
 
 /** 予約中は「公開予約」。文言も状態もサーバー（`Page::publishState()`）が決める */
@@ -40,6 +42,20 @@ const statusLabel = computed(() => props.page.publishStateLabel);
 const isScheduled = computed(() => props.page.scheduled);
 /** いま公開サイトに出ているか（予約中は status が published でも出ていない） */
 const isLive = computed(() => props.page.publishState === 'published');
+
+/**
+ * 「タイトル」が何に出るのか（初回セットアップの試し 2026-11-29）。
+ * 帯に出るかどうかで文を変える。出ないページで「帯に出る」と言わず、出るページで「別」と言わない。
+ */
+const titleHelp = computed(() => {
+    if (!isDocument.value || isTrashed.value) {
+        return 'ブラウザのタブと検索結果に出る名前です。';
+    }
+
+    return props.titleInBand
+        ? 'ブラウザのタブと検索結果、それとこのページのいちばん上の帯に出る名前です。本文の中の見出しは、上の「ブロックを編集」から直します。'
+        : 'ブラウザのタブと検索結果に出る名前です。本文の見出しとは別なので、画面の見出しを変えるときは上の「ブロックを編集」から直します。';
+});
 
 /** 予約中の説明。1 本の文字列にして、template の折り返しで文の途中に空白が入らないようにする */
 const scheduledNotice = computed(
@@ -653,7 +669,7 @@ useLeaveGuard(() => form.isDirty && !form.processing);
                     class="text-sm text-muted-foreground"
                     data-testid="page-title-help"
                 >
-                    ブラウザのタブと検索結果に出る名前です。<span v-if="isDocument && !isTrashed" data-testid="page-title-help-blocks">本文の大きな見出しとは別なので、見出しを変えるときは上の「ブロックを編集」から直します。</span>
+                    {{ titleHelp }}
                 </p>
                 <InputError :message="form.errors.title" />
             </div>

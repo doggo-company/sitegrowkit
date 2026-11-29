@@ -136,7 +136,7 @@ useLeaveGuard(() => form.isDirty && !form.processing);
                     class="text-sm text-muted-foreground"
                     data-testid="page-title-help"
                 >
-                    ブラウザのタブと検索結果に出る名前です。本文の大きな見出しは、これとは別に入れます。
+                    ブラウザのタブと検索結果に出る名前です。ページによっては、ページのいちばん上の帯にも出ます。
                 </p>
                 <InputError :message="form.errors.title" />
                 <p

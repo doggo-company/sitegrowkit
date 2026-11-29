@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { globalInstallCheck, pathProfileFor } from "../src/commands/doctor.js";
 
@@ -198,29 +198,40 @@ describe("PATH を書き足すファイル", () => {
     rmSync(prefix, { recursive: true, force: true });
   };
 
-  it("zsh なら ~/.zprofile", () => {
-    expect(pathProfileFor("/bin/zsh", "darwin")).toBe("~/.zprofile");
-    expect(pathProfileFor("/usr/bin/zsh", "linux")).toBe("~/.zprofile");
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it("bash なら ~/.bashrc", () => {
+  it("Mac の zsh は ~/.zprofile（新しい窓はログインシェル）", () => {
+    expect(pathProfileFor("/bin/zsh", "darwin")).toBe("~/.zprofile");
+  });
+
+  it("Mac の bash は ~/.bash_profile（ログインの bash は .bashrc を読まない）", () => {
+    expect(pathProfileFor("/bin/bash", "darwin")).toBe("~/.bash_profile");
+  });
+
+  it("Linux の zsh は ~/.zshrc、bash は ~/.bashrc（新しい窓はログインでない対話シェル）", () => {
+    expect(pathProfileFor("/usr/bin/zsh", "linux")).toBe("~/.zshrc");
     expect(pathProfileFor("/bin/bash", "linux")).toBe("~/.bashrc");
   });
 
   it("shell が分からなければ、Mac は zsh・それ以外は bash とみなす", () => {
     expect(pathProfileFor(undefined, "darwin")).toBe("~/.zprofile");
+    expect(pathProfileFor("", "darwin")).toBe("~/.zprofile");
     expect(pathProfileFor(undefined, "linux")).toBe("~/.bashrc");
   });
 
   it.skipIf(process.platform === "win32")(
-    "zsh の人に、落ちたときの直し方で .bashrc を出さない",
+    "zsh の人に、落ちたときの直し方で .bashrc を出さず、新しい窓で使えることを言う",
     () => {
       const prefix = unwritable();
       try {
         const fix = globalInstallCheck(prefix, "/bin/zsh").failure?.fix ?? "";
+        const profile = pathProfileFor("/bin/zsh");
 
-        expect(fix).toContain(">> ~/.zprofile");
-        expect(fix).toContain("source ~/.zprofile");
+        expect(fix).toContain(`>> ${profile}`);
+        expect(fix).toContain(`source ${profile}`);
+        expect(fix).toContain("新しい窓");
         expect(fix).not.toContain(".bashrc");
       } finally {
         cleanup(prefix);
@@ -229,14 +240,18 @@ describe("PATH を書き足すファイル", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "bash の人には、これまでどおり .bashrc を出す",
+    "shell を渡さなければ、$SHELL を見て決める",
     () => {
       const prefix = unwritable();
       try {
-        const fix = globalInstallCheck(prefix, "/bin/bash").failure?.fix ?? "";
+        vi.stubEnv("SHELL", "/bin/zsh");
+        const zsh = globalInstallCheck(prefix).failure?.fix ?? "";
+        vi.stubEnv("SHELL", "/bin/bash");
+        const bash = globalInstallCheck(prefix).failure?.fix ?? "";
 
-        expect(fix).toContain(">> ~/.bashrc");
-        expect(fix).not.toContain(".zprofile");
+        expect(zsh).toContain(`>> ${pathProfileFor("/bin/zsh")}`);
+        expect(bash).toContain(`>> ${pathProfileFor("/bin/bash")}`);
+        expect(zsh).not.toBe(bash);
       } finally {
         cleanup(prefix);
       }

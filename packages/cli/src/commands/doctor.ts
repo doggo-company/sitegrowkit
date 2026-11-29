@@ -542,6 +542,12 @@ function projectChecks(projectRoot: string, dockerReady: boolean): Check[] {
  * 新しい窓はログインシェルとして起動する）。`.zshrc` にしないのは、
  * `zsh -l -c` のような対話でない起動では読まれないため。
  *
+ * Mac と Linux（WSL2 を含む）では、新しい窓の開き方が違う。
+ * - Mac のターミナルは新しい窓を**ログインシェル**で開く → zsh は `~/.zprofile`、
+ *   bash は `~/.bash_profile` を読む（ログインの bash は `~/.bashrc` を読まない）
+ * - Linux の多くの端末は**ログインでない対話シェル**で開く → zsh は `~/.zshrc`、
+ *   bash は `~/.bashrc` を読む
+ *
  * どの shell かは `$SHELL` の名前で見る。分からないときは Mac なら zsh、
  * それ以外は bash とみなす（WSL2 / Linux の既定）。**試験は渡して呼ぶ**。
  */
@@ -549,11 +555,13 @@ export function pathProfileFor(
   shell: string | undefined,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const name = (shell ?? "").split("/").pop() ?? "";
-  if (name === "zsh") return "~/.zprofile";
-  if (name === "bash") return "~/.bashrc";
+  const name = (shell ?? "").split("/").pop() || (platform === "darwin" ? "zsh" : "bash");
+  const mac = platform === "darwin";
 
-  return platform === "darwin" ? "~/.zprofile" : "~/.bashrc";
+  if (name === "zsh") return mac ? "~/.zprofile" : "~/.zshrc";
+  if (name === "bash") return mac ? "~/.bash_profile" : "~/.bashrc";
+
+  return mac ? "~/.zprofile" : "~/.bashrc";
 }
 
 export function globalInstallCheck(
