@@ -97,13 +97,14 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     if (p.status === 'busy') return;
     if (p.native && !existsSync(p.root)) {
       // Finder で名前を変えた・消した: 前の場所のサーバーを止め、一覧から外す（新しい名前は次の確認で拾う）。
-      await stopOrphan(p.pid, p.root);
+      await stopOrphan(p.pid, p.mark);
       projects.delete(p.id); await save().catch(() => {}); return;
     }
     if (isNativeProject(p.root)) {
       p.native = true;
       const state = await nativeStatus(p.root);
       if (Number.isInteger(state.pid)) p.pid = state.pid;
+      try { p.mark = JSON.parse(await readFile(join(p.root, '.agentcms/local/native.json'), 'utf8')); } catch { /* 次の確認で読む */ }
       p.status = state.running ? 'running' : 'stopped'; p.message = state.running ? '稼働中' : '停止中';
       if (state.running) p.url = state.url; else delete p.url;
       p.checkedAt = Date.now(); return;
@@ -141,7 +142,7 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     })().finally(() => { scan = null; });
     return scan;
   }
-  const view = () => ({ projects: [...projects.values()].map(p => ({ ...p, error: p.error })), busy: busy || wizardBusy, checking: Boolean(scan), wizardOpen: Boolean(wizard), welcomeCompleted: welcome.completed, native: Boolean(native), creating, created, version });
+  const view = () => ({ projects: [...projects.values()].map(({ mark, ...p }) => ({ ...p, error: p.error })), busy: busy || wizardBusy, checking: Boolean(scan), wizardOpen: Boolean(wizard), welcomeCompleted: welcome.completed, native: Boolean(native), creating, created, version });
   function worker(payload) {
     const child = fork(join(here, 'worker.mjs'), [], { execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: process.env });
     children.add(child);

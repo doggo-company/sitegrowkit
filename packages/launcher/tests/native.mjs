@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, stat, readFile, mkdir, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../../template/package.json', import.meta.url));
@@ -133,16 +133,29 @@ try {
   // Finder で名前を変える: 前の名前のカードは消え、前の場所のサーバーは止まり、新しい名前で起動できる。
   assert.equal((await api('start', { id })).status, 202); await until('running');
   const runningPid = JSON.parse(await readFile(markFile, 'utf8')).pid;
-  const renamed = join(dirname(siteRoot), 'cafe-site');
+  // 日本語と空白の名前（Finder の「複製」も「… のコピー」になる）。Finder から起動したときは LANG が無い。
+  const renamed = join(dirname(siteRoot), 'カフェ サイト');
   await rename(siteRoot, renamed);
   for (let i = 0; i < 40; i++) { await app.refresh(); s = await state(); if (!s.projects.some(p => p.id === id)) break; await page.waitForTimeout(500); }
   assert(!s.projects.some(p => p.id === id), '前の名前のカードが残っている');
   let gone = false; for (let i = 0; i < 20 && !gone; i++) { try { process.kill(runningPid, 0); await page.waitForTimeout(250); } catch { gone = true; } }
   assert(gone, '前の場所のサーバーが残っている');
-  const moved = s.projects.find(p => p.root.endsWith('/cafe-site'));
+  const moved = s.projects.find(p => p.root.endsWith('/カフェ サイト'));
   assert(moved, '新しい名前のサイトが一覧に無い');
   assert.equal((await api('start', { id: moved.id })).status, 202); await until('running', moved.id);
   siteRoot = moved.root;
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('#site-nav button', { hasText: /^my-site$/ }).count(), 0, '前の名前の見出しが画面に残っている');
+
+  // 親の PHP だけ落ちて子が残っても、番号を握ったまま残さない。
+  const tagMark = JSON.parse(await readFile(join(siteRoot, '.agentcms/local/native.json'), 'utf8'));
+  process.kill(tagMark.pid, 'SIGKILL');
+  await until('stopped', moved.id);
+  const leftovers = async () => (await new Promise(res => execFile('/bin/ps', ['-A', '-o', 'command='], (e, out) => res(out ?? '')))).split('\n').filter(l => l.includes(`sgk.site=${tagMark.tag}`)).length;
+  let left = await leftovers(); for (let i = 0; i < 10 && left; i++) { await page.waitForTimeout(300); left = await leftovers(); }
+  assert.equal(left, 0, '親が落ちた後に子の PHP が残っている');
+  assert.equal((await api('start', { id: moved.id })).status, 202); await until('running', moved.id);
+  assert.equal(JSON.parse(await readFile(join(siteRoot, '.agentcms/local/native.json'), 'utf8')).port, tagMark.port, '番号がずれた');
 
   // 前からある Docker 型のサイトは、これまでどおり場所とログイン情報の口を出す。
   const dockerSite = join(home, 'SiteGrowKit Projects', 'old-docker-site');

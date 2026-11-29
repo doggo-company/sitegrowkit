@@ -57,12 +57,17 @@ export function setEnv(text, key, value) {
 }
 const dropEnv = (text, key) => text.replace(new RegExp(`^${key}=.*\\n?`, 'm'), '');
 
-async function portFree(port) {
+function listenable(port, host) {
   return new Promise((resolve) => {
     const probe = createServer();
-    probe.once('error', () => resolve(false));
-    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    probe.once('error', (error) => resolve(error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'));
+    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(true)));
   });
+}
+// 127.0.0.1 だけでなく、全体（0.0.0.0・::）で待ち受けている別のアプリとも取り合わない。
+async function portFree(port) {
+  for (const host of ['127.0.0.1', '0.0.0.0', '::']) if (!(await listenable(port, host))) return false;
+  return true;
 }
 export async function freePort(start = FIRST_PORT, taken = new Set()) {
   for (let port = start; port < start + 200; port++) if (!taken.has(port) && await portFree(port)) return port;
@@ -113,6 +118,8 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
       ['DB_CONNECTION', 'sqlite'], ['MAIL_MAILER', 'log'],
       // 失敗したときに英語の例外やファイルの場所を画面に出さない。1回きりのログインのため APP_ENV は local のまま。
       ['APP_DEBUG', 'false'], ['LOG_LEVEL', 'warning'],
+      // このパソコンの中だけのサイトなので、2時間でログインが切れて知らないパスワードを聞かれないようにする（30日）。
+      ['SESSION_LIFETIME', '43200'],
       // 127.0.0.1 の番号違いでも cookie は共有されるので、サイトごとに名前を分ける（別のサイトに入るとログアウトされるのを防ぐ）。
       ['SESSION_COOKIE', `sitegrowkit_${randomBytes(6).toString('hex')}_session`],
       ['ADMIN_EMAIL', '"admin@example.test"'], ['ADMIN_PASSWORD', password],
@@ -139,16 +146,26 @@ export async function createNativeSite({ runtime, home, onStep = () => {}, taken
  * 印の pid が、いまもこのサイトのために立てた PHP かを確かめる。
  * Mac を再起動すると pid は別のプロセスに使い回されるので、生きているだけでは止めない・稼働中と言わない。
  */
-export async function ownServer(pid, root) {
-  if (!Number.isInteger(pid) || pid <= 1) return false;
+// サーバーごとの英数字の印（sgk.site=…）を引数に入れて見分ける。場所の文字列は使わない:
+// Finder から起動した環境では ps が日本語のフォルダ名を化けて出し、名前を変えると場所も変わるため。
+const tagOf = (mark) => (typeof mark?.tag === 'string' && /^[a-f0-9]{24}$/.test(mark.tag) ? mark.tag : null);
+async function groupMembers(pgid) {
   try {
-    const { stdout } = await exec('/bin/ps', ['-o', 'command=', '-p', String(pid)], { timeout: 3000 });
-    return stdout.includes(' -S 127.0.0.1:') && stdout.includes(join(root, 'public'));
-  } catch { return false; }
+    const { stdout } = await exec('/bin/ps', ['-A', '-o', 'pid=,pgid=,command='], { timeout: 3000, maxBuffer: 8 * 1024 * 1024 });
+    return stdout.split('\n').map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m && Number(m[2]) === pgid).map((m) => ({ pid: Number(m[1]), command: m[3] }));
+  } catch { return []; }
 }
+/** 印の pid が、いまもこのサイトのために立てた PHP の組か（親が落ちて子だけ残っていても見つける）。 */
+export async function ownServer(pid, root, mark) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  const tag = tagOf(mark ?? await readMark(root).catch(() => null));
+  if (!tag) return false;
+  return (await groupMembers(pid)).some((m) => m.command.includes(` -S 127.0.0.1:`) && m.command.includes(`sgk.site=${tag}`));
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const killGroup = (pid) => { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* 既に止まっている */ } } };
 /** フォルダが消えた・名前が変わったときに、前の場所で動いていたサーバーを止める。 */
-export async function stopOrphan(pid, oldRoot) { if (await ownServer(pid, oldRoot)) killGroup(pid); }
+export async function stopOrphan(pid, mark) { if (mark && await ownServer(pid, null, mark)) killGroup(pid); }
 export async function nativeCredential(root) {
   try {
     const value = JSON.parse(await readFile(join(root, CREDENTIALS), 'utf8'));
@@ -157,9 +174,12 @@ export async function nativeCredential(root) {
 }
 export async function nativeStatus(root) {
   try {
-    const { port, pid } = await readMark(root);
+    const mark = await readMark(root);
+    const { port, pid } = mark;
     // 番号だけで見ると、同じ番号で動いている別のものを「稼働中」と取り違える。自分が立てたサーバーかを先に見る。
-    if (!(await ownServer(pid, root))) return { running: false };
+    if (!(await ownServer(pid, root, mark))) return { running: false };
+    // 親だけ落ちて子が残っている組は、止めて「停止中」に戻す（番号を握ったまま残さない）。
+    if (!alive(pid)) { killGroup(pid); return { running: false }; }
     // PHP が止まっても 200 を返すことがあるので、Laravel の応答確認の口を見る。
     const response = await fetch(`http://127.0.0.1:${port}/up`, { signal: AbortSignal.timeout(3000), redirect: 'manual' });
     const body = await response.text();
@@ -171,6 +191,9 @@ export async function nativeStatus(root) {
 export async function startNativeSite({ runtime, root, home, takenPorts = new Set(), timeout = 30000 }) {
   const mark = await readMark(root);
   if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${mark.port}/` };
+  // アプリを閉じている間に名前を変えた・親が落ちた、などで残った前の組を先に止める。
+  if (await ownServer(mark.pid, root, mark)) { killGroup(mark.pid); await new Promise((resolve) => setTimeout(resolve, 500)); }
+  const tag = randomBytes(12).toString('hex');
   let port = mark.port;
   if (!(await portFree(port))) {
     // 別のアプリが番号を使っていたら、空いている番号へ移す。
@@ -183,11 +206,11 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
   }
   const router = join(root, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php');
   // 英語のエラーやファイルの場所をブラウザに出さない。router は作業フォルダを公開フォルダとして読む。
-  const child = spawn(runtime.php, [...(runtime.args ?? []), ...SERVER_INI, '-S', `127.0.0.1:${port}`, '-t', join(root, 'public'), router], {
+  const child = spawn(runtime.php, [...(runtime.args ?? []), ...SERVER_INI, '-d', `sgk.site=${tag}`, '-S', `127.0.0.1:${port}`, '-t', join(root, 'public'), router], {
     cwd: join(root, 'public'), env: { ...phpEnv(home), PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore', detached: true,
   });
   child.unref();
-  await writeMark(root, { ...mark, port, pid: child.pid });
+  await writeMark(root, { version: mark.version, port, pid: child.pid, tag });
   const until = Date.now() + timeout;
   while (Date.now() < until) {
     if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${port}/` };
@@ -203,7 +226,7 @@ export async function startNativeSite({ runtime, root, home, takenPorts = new Se
 export async function stopNativeSite(root) {
   const mark = await readMark(root);
   // 組み込みサーバーは子のプロセスを持つので、まとめて止める。自分のサーバーでなければ触らない。
-  if (await ownServer(mark.pid, root)) killGroup(mark.pid);
+  if (await ownServer(mark.pid, root, mark)) killGroup(mark.pid);
   await writeMark(root, { version: mark.version, port: mark.port });
 }
 

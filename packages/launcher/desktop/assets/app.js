@@ -37,6 +37,7 @@ async function openLogin(id) {
     selectLoginAccount(); $('login-open').href = result.loginUrl;
     // Docker なしのサイトは、アプリが最初に用意したパスワードを出す（確かめはしない）。再設定は管理画面の中で行う。
     document.querySelector('#login-dialog .login-reset').hidden = Boolean(result.native);
+    $('login-title').textContent = result.native ? 'ログイン情報' : 'ログイン情報・再設定';
     $('initial-section').querySelector('p').textContent = result.native ? 'アプリが最初に用意したパスワードです。管理画面で変えた場合は、変えたものを使ってください。' : 'このパスワードで現在もログインできることを確認しています。';
     $('login-content').hidden = false; $('login-notice').textContent = ''; armLoginExpiry();
   } catch (error) {if (request === loginRequest) $('login-notice').textContent = error.message;}
@@ -149,6 +150,11 @@ async function refresh() {
     if (data.version) $('app-version').textContent = `SiteGrowKit ${data.version}`;
     $('finish-setup').hidden = !data.wizardOpen; $('finish-setup').disabled = data.busy;
     if (!data.wizardOpen) $('wizard-link').hidden = true;
+    // 一覧から外れたサイト（Finder で名前を変えた・消した）のカードと見出しを残さない。
+    const ids = new Set(data.projects.map(p => p.id));
+    for (const [id, card] of cards) if (!ids.has(id)) { card.remove(); cards.delete(id); }
+    for (const [id, nav] of navItems) if (!ids.has(id)) { nav.remove(); navItems.delete(id); }
+    if (selected && !ids.has(selected)) selected = data.projects[0]?.id;
     for (const p of data.projects) {
       if(!navItems.has(p.id)) {const b=document.createElement('button');b.className='site-nav-item';b.addEventListener('click',()=>select(p.id,environment));navItems.set(p.id,b);$('site-nav').append(b);}
       const nav=navItems.get(p.id);nav.textContent=p.name;nav.dataset.state=p.status;nav.setAttribute('aria-current',String(selected===p.id));nav.hidden=!p.name.toLowerCase().includes($('search').value.toLowerCase());
@@ -168,6 +174,8 @@ async function refresh() {
       card.querySelector('h3').textContent = p.name;
       // Docker なしの道では保存場所を画面に出さない（「保存先を開く」で Finder に出る）。
       card.querySelector('.path').textContent = p.native ? '' : p.root; card.querySelector('.path').hidden = Boolean(p.native);
+      // Docker なしのサイトに再設定の口は無いので、ボタンは「ログイン情報」とだけ書く。
+      card.querySelector('[data-action=login-info]').textContent = p.native ? 'ログイン情報' : 'ログイン情報・再設定';
       const status = card.querySelector('.status'); status.dataset.state = p.status;
       status.textContent = ({ running: '稼働中', stopped: '停止中', busy: '処理中', unknown: '未確認' })[p.status];
       let message = p.message;
