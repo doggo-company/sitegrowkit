@@ -66,6 +66,7 @@
   function render(s) {
     aiState = s; renderChatGPT(s); renderKeys(s); renderUse(s);
     $('ai-storage').textContent = s.storage === 'keychain' ? 'このパソコンのキーチェーン' : 'このパソコンの中（あなただけが読めるファイル）';
+    $('ai-storage-note').hidden = s.storage === 'keychain';
     if (s.chatgpt.connected && s.chatgpt.planEnabled && !s.chatgpt.welcomed && !$('chatgpt-welcome').open) $('chatgpt-welcome').showModal();
   }
   async function refresh() { render(await call('ai/state')); }
@@ -81,8 +82,12 @@
   });
   const disconnect = (provider) => guarded(async () => {
     const result = await call('ai/disconnect', { provider });
-    if (provider === 'chatgpt') say(result.revoked ? '切りました。ChatGPT 側でも外すときは、ChatGPT の設定からこのアプリの接続を外してください' : 'この画面では切りましたが、ChatGPT 側の取り消しを確かめられませんでした。ChatGPT の設定から、このアプリの接続を外してください');
-    else say('切りました。キーはこのパソコンから消しました');
+    if (provider === 'chatgpt') say(result.revoked ? '切りました' : 'この画面では切りましたが、ChatGPT 側の取り消しを確かめられませんでした。ChatGPT の設定から、このアプリの接続を外してください');
+    else {
+      // キーはこのパソコンから消えるだけで、キーそのものは各社の側で生きている。止める場所を案内する。
+      const page = aiState?.providers.find((p) => p.id === provider)?.keyPage;
+      $('ai-notice').replaceChildren('切りました。キーはこのパソコンから消しました。キーそのものを使えなくするときは、発行した画面で操作してください。', ...(page ? [' ', link(page, 'キーの管理画面を開く ↗')] : []));
+    }
     await refresh();
   });
   // ブラウザのクリック中にタブを確保してから URL を入れる（ポップアップ抑止を避ける）。

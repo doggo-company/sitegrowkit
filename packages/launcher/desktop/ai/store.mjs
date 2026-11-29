@@ -63,32 +63,61 @@ function runSecurity(args, input, timeout = 10000) {
 }
 
 /** Mac のキーチェーン。読み出しは `-w` で値だけを標準出力に受ける（引数に値は無い）。 */
+// `security -i` は1行がおよそ 4096 バイトで切れる（2026-11-30 実測: 5334 字の値が 4037 字で保存された）。
+// ChatGPT のトークンの記録は数 KB あるので、CHUNK 字ずつ別の項目（<名前>-part-<n>）に分けて入れ、
+// 元の項目には「parts:<数>」だけを書く。base64url に ':' は出ないので、1項目のままの値と区別できる。
+export const KEYCHAIN_CHUNK = 3000;
+
+/** Mac のキーチェーン。読み出しは `-w` で値だけを標準出力に受ける（引数に値は無い）。 */
 export function keychainStore({ service = KEYCHAIN_SERVICE } = {}) {
   if (!SAFE.test(service.replaceAll(' ', ''))) throw new Error('invalid_service');
+  const part = (account, i) => `${account}-part-${i}`;
+  async function readRaw(account) {
+    const { code, stdout } = await runSecurity(['find-generic-password', '-s', service, '-a', account, '-w']);
+    if (code === 44) return null; // 項目が無い
+    if (code !== 0) throw new Error('keychain_read_failed');
+    return stdout.trim();
+  }
+  async function writeRaw(account, text) {
+    // 値は標準入力で渡すコマンドの中だけ。argv には `-i` しか無い。
+    const { code, stdout, stderr } = await runSecurity(['-i'], `add-generic-password -U -s "${service}" -a "${account}" -w "${text}"\n`);
+    // `security -i` は失敗しても 0 で終わることがあるので、書いた値を読み直して確かめる。
+    if (code !== 0 || /error|fail|unknown/i.test(stdout + stderr) || await readRaw(account) !== text) throw new Error('keychain_write_failed');
+  }
+  async function removeRaw(account) {
+    const { code } = await runSecurity(['delete-generic-password', '-s', service, '-a', account]);
+    if (code !== 0 && code !== 44) throw new Error('keychain_delete_failed');
+  }
+  const partsOf = (head) => { const m = /^parts:(\d{1,3})$/.exec(head ?? ''); return m ? Number(m[1]) : 0; };
   return {
     kind: 'keychain',
     async get(account) {
       checkAccount(account);
-      const { code, stdout } = await runSecurity(['find-generic-password', '-s', service, '-a', account, '-w']);
-      if (code === 44) return null; // 項目が無い
-      if (code !== 0) throw new Error('keychain_read_failed');
-      return decode(stdout.trim());
+      const head = await readRaw(account);
+      if (head === null) return null;
+      const n = partsOf(head);
+      if (!n) return decode(head);
+      let text = '';
+      for (let i = 0; i < n; i++) { const chunk = await readRaw(part(account, i)); if (chunk === null) throw new Error('keychain_read_failed'); text += chunk; }
+      return decode(text);
     },
     async set(account, value) {
       checkAccount(account);
       const data = encode(value);
       if (!SAFE.test(data)) throw new Error('invalid_value');
-      // 値は標準入力で渡すコマンドの中だけ。argv には `-i` しか無い。
-      const { code, stdout, stderr } = await runSecurity(['-i'], `add-generic-password -U -s "${service}" -a "${account}" -w "${data}"\n`);
-      // `security -i` は失敗しても 0 で終わることがあるので、書いた値を読み直して確かめる。
-      if (code !== 0 || /error|fail/i.test(stdout + stderr)) throw new Error('keychain_write_failed');
-      const back = await this.get(account);
-      if (JSON.stringify(back) !== JSON.stringify(value)) throw new Error('keychain_write_failed');
+      const before = partsOf(await readRaw(account));
+      const chunks = data.length <= KEYCHAIN_CHUNK ? [] : data.match(new RegExp(`.{1,${KEYCHAIN_CHUNK}}`, 'g'));
+      // 先に分けた項目を書き、最後に元の項目を書き換える（途中で落ちても前の値の読み出しは壊さないように、数が増える分から書く）。
+      for (let i = 0; i < chunks.length; i++) await writeRaw(part(account, i), chunks[i]);
+      await writeRaw(account, chunks.length ? `parts:${chunks.length}` : data);
+      for (let i = chunks.length; i < before; i++) await removeRaw(part(account, i));
+      if (JSON.stringify(await this.get(account)) !== JSON.stringify(value)) throw new Error('keychain_write_failed');
     },
     async delete(account) {
       checkAccount(account);
-      const { code } = await runSecurity(['delete-generic-password', '-s', service, '-a', account]);
-      if (code !== 0 && code !== 44) throw new Error('keychain_delete_failed');
+      const n = partsOf(await readRaw(account));
+      for (let i = 0; i < n; i++) await removeRaw(part(account, i));
+      await removeRaw(account);
     },
   };
 }

@@ -141,7 +141,8 @@ export function chatgptConnection({ store, fetcher = fetch, config = {}, onChang
     res.setHeader('Content-Security-Policy', "default-src 'none'");
     const attempt = pending;
     const url = new URL(req.url, 'http://127.0.0.1');
-    if (!attempt || req.method !== 'GET' || url.pathname !== cfg.callbackPath) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
+    // 別の名前（DNS の差し替えなど）で届いたものは受けない。受け口は 127.0.0.1:<ポート> だけ。
+    if (!attempt || req.headers.host !== new URL(attempt.redirectUri).host || req.method !== 'GET' || url.pathname !== cfg.callbackPath) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
     const q = url.searchParams;
     const page = (status, title, text) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(callbackPage(title, text)); };
     if (q.get('state') !== attempt.state) return page(400, 'つなげませんでした', 'SiteGrowKit の画面から、もう一度お試しください。');

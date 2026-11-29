@@ -124,8 +124,19 @@ let passed = 0; const ok = (name) => { passed++; console.log('PASS ' + name); };
     await kc.set('probe', secret); clearInterval(watcher);
     assert.deepEqual(await kc.get('probe'), secret);
     assert(!seen.some((o) => o.includes('KEYCHAIN-PROBE')), 'secret must not appear in ps');
+    // 本物に近い大きさの ChatGPT の記録（ID・アクセス・更新トークンで数 KB）。`security -i` の1行の上限を越える。
+    const jwtish = (n) => Buffer.from(randomUUID().repeat(n)).toString('base64url');
+    const big = { email: 'owner@example.com', client_id: 'oaiapp_x', id_token: jwtish(60), access_token: jwtish(80), refresh_token: jwtish(30), scopes: ['chatgpt.tokens.use.direct'] };
+    assert(JSON.stringify(big).length > 8000);
+    await kc.set('probe', big); assert.deepEqual(await kc.get('probe'), big);
+    const { keychainHas } = await import(pathToFileURL(join(desktop, 'ai/store.mjs')));
+    assert.equal(await keychainHas('SiteGrowKit AI Test', 'probe-part-0'), true);
+    await kc.set('probe', secret); assert.deepEqual(await kc.get('probe'), secret);
+    assert.equal(await keychainHas('SiteGrowKit AI Test', 'probe-part-0'), false, 'old chunks removed when value shrinks');
+    await kc.set('probe', big);
     await kc.delete('probe'); assert.equal(await kc.get('probe'), null);
-    ok(`keychain store: round trip with quotes, not in ps (${seen.length} ps samples), delete`);
+    assert.equal(await keychainHas('SiteGrowKit AI Test', 'probe-part-0'), false, 'chunks removed on delete');
+    ok(`keychain store: round trip with quotes and an ${JSON.stringify(big).length}-char record split into parts, not in ps (${seen.length} ps samples), delete`);
   }
 }
 
@@ -158,6 +169,19 @@ let passed = 0; const ok = (name) => { passed++; console.log('PASS ' + name); };
   ok('refresh: rotates together, serialized, invalid_grant clears tokens but keeps client_id');
 }
 
+// ---- 3b. 受け口は Host が 127.0.0.1:<ポート> のときだけ受ける ----
+{
+  const c = chatgptConnection({ store: memoryStore(), config: siwc });
+  const { url } = await c.start();
+  const redirect = new URL(new URL(url).searchParams.get('redirect_uri'));
+  const state = new URL(url).searchParams.get('state');
+  const { request } = await import('node:http');
+  const status = await new Promise((done, fail) => { const r = request({ host: '127.0.0.1', port: redirect.port, path: `/auth/callback?code=x&state=${state}`, headers: { Host: 'evil.example' } }, (res) => { res.resume(); done(res.statusCode); }); r.on('error', fail); r.end(); });
+  assert.equal(status, 404); assert(c._pending(), 'attempt not consumed by a wrong-Host request');
+  c.close();
+  ok('ChatGPT callback rejects a wrong Host header without consuming the attempt');
+}
+
 // ---- 4. 画面を通した流れ ----
 const home = await realpath(await mkdtemp(join(tmpdir(), 'sgk-ai-home-')));
 const project = join(home, 'SiteGrowKit Projects', 'わんわん保育園');
@@ -187,12 +211,15 @@ try {
     assert.equal((await fetch(app.origin + '/api/ai/key', { method: 'POST', headers, body: JSON.stringify({ provider: 'openai', key: FAKE.openai }) })).status, 403);
   }
   assert.equal(await store.get('openai-api'), null);
+  // Mac のキーチェーン以外では、暗号化しないファイルに置くことを冒頭で言う
+  assert.equal(await page.locator('#ai-storage-note').isHidden(), true);
   ok('AI API is behind the same token cookie + Origin + header guard');
 
   const api = (action, data = {}) => page.evaluate(async ({ action, data }) => { const r = await fetch('/api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-sitegrowkit-desktop': '1' }, body: JSON.stringify(data) }); return { status: r.status, data: await r.json() }; }, { action, data });
 
   await page.locator('#ai-open').click(); await page.locator('#ai-dialog').waitFor({ state: 'visible' });
   await page.locator('[data-provider-body=openai] input').waitFor();
+  assert.equal(await page.locator('#ai-storage-note').isVisible(), true, 'non-keychain store says the file is not encrypted');
   await page.screenshot({ path: join(shots, 'ai-01-empty-1280.png'), fullPage: true });
 
   // 違うキー: 相手のエラー本文（キーの一部を含む）を出さない
@@ -281,6 +308,7 @@ try {
   // 切る: 取り消してから消す。client の対応とホスト ID は残す
   await page.locator('#ai-chatgpt-body button.quiet').click();
   await page.locator('#ai-notice', { hasText: '切りました' }).waitFor();
+  assert.equal(await page.locator('#ai-notice').textContent(), '切りました', 'no ChatGPT-side instruction when revocation succeeded');
   assert.deepEqual(mock.revoked.at(-1), { token: 'rt-siwc-FAKE', token_type_hint: 'refresh_token', client_id: 'oaiapp_test123' });
   const after = await store.get('chatgpt'); assert.equal(after.access_token, undefined); assert.equal(after.refresh_token, undefined); assert.equal(after.client_id, 'oaiapp_test123');
   const hostBefore = first.ext_agent_host_id;
@@ -292,6 +320,7 @@ try {
 
   await page.locator('[data-provider-body=anthropic] button.quiet').click();
   await page.locator('[data-provider-body=anthropic] input').waitFor();
+  assert.equal(await page.locator('#ai-notice a').getAttribute('href'), 'https://platform.claude.com/settings/keys');
   assert.equal(await store.get('claude-api'), null);
   ok('disconnect API key removes it from the store');
 
