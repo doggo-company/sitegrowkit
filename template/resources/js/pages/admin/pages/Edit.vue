@@ -653,7 +653,7 @@ useLeaveGuard(() => form.isDirty && !form.processing);
                     class="text-sm text-muted-foreground"
                     data-testid="page-title-help"
                 >
-                    ブラウザのタブと検索結果に出る名前です。<template v-if="isDocument && !isTrashed">本文の大きな見出しとは別なので、見出しを変えるときは上の「ブロックを編集」から直します。</template>
+                    ブラウザのタブと検索結果に出る名前です。<span v-if="isDocument && !isTrashed" data-testid="page-title-help-blocks">本文の大きな見出しとは別なので、見出しを変えるときは上の「ブロックを編集」から直します。</span>
                 </p>
                 <InputError :message="form.errors.title" />
             </div>

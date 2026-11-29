@@ -596,6 +596,7 @@ final class PageAdminTest extends TestCase
             'page-publish-button', // 公開する
             'page-ai-guide',       // AI エージェントへの依頼（#21）
             'page-publish-at-input', // 公開日時（予約公開・release R02）
+            'page-title-help-blocks', // タイトルの説明のうち「ブロックを編集」へ向ける一文
         ];
 
         foreach ($documentOnly as $testid) {
