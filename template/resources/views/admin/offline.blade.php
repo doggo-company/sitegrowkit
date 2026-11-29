@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>つながりません - 管理画面</title>
     {{-- SW にプリキャッシュされる唯一のページ。管理データは一切含めない・見せない --}}
-    <style>
+    <style nonce="{{ \\Illuminate\\Support\\Facades\\Vite::cspNonce() }}">
         body {
             margin: 0;
             min-height: 100vh;
