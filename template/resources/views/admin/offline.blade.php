@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>オフライン - 管理画面</title>
+    <title>つながりません - 管理画面</title>
     {{-- SW にプリキャッシュされる唯一のページ。管理データは一切含めない・見せない --}}
     <style>
         body {
@@ -37,11 +37,11 @@
 </head>
 <body>
     <div class="box">
-        <h1>オフラインです</h1>
+        <h1>管理画面につながりません</h1>
         <p>
-            ネットワークに接続されていないため、管理画面を表示できません。<br>
-            最新の管理データを表示するには接続が必要です。<br>
-            オフラインでの編集・公開はできません。
+            サイトが止まっているか、ネットワークにつながっていません。<br>
+            このパソコンのサイトなら、SiteGrowKit アプリで「起動」を押してから再読み込みしてください。<br>
+            つながるまで、編集と公開はできません。
         </p>
         <button onclick="location.reload()">再読み込み</button>
     </div>

@@ -81,7 +81,7 @@ test.describe('Admin PWA（未認証で取得できる資産）', () => {
         const response = await request.get('/admin/offline');
 
         expect(response.status()).toBe(200);
-        expect(await response.text()).toContain('オフラインです');
+        expect(await response.text()).toContain('管理画面につながりません');
     });
 
     test('公開サイトには manifest / SW を出さない', async ({ page }) => {
@@ -140,7 +140,7 @@ test.describe('Admin PWA（認証済み）', () => {
         await context.setOffline(true);
         await page.goto('/admin/contact').catch(() => undefined);
 
-        await expect(page.locator('h1')).toContainText('オフラインです');
+        await expect(page.locator('h1')).toContainText('管理画面につながりません');
         await context.setOffline(false);
     });
 
