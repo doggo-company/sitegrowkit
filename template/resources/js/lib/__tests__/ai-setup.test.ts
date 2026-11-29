@@ -86,6 +86,21 @@ describe('AI 連携パネルの中身', () => {
     });
 
     /**
+     * **Mac アプリのサイトにも当てはまる。**
+     *
+     * Mac アプリで作ったサイトは同梱の PHP と SQLite で動き、`agentcms` コマンドも Docker も無い。
+     * 「作業後は `agentcms verify`」だけだと、AI は無いコマンドを打って止まる（Desktop 2.7 の画面がそうだった）。
+     */
+    it('最初のプロンプトは Mac アプリのサイトの確かめ方も書いている', () => {
+        expect(FIRST_PROMPT).toContain('Mac アプリ');
+        expect(FIRST_PROMPT).toContain('SQLite');
+        expect(FIRST_PROMPT).toContain('Docker なし');
+        expect(FIRST_PROMPT).toContain('管理画面と公開ページを開いて確かめ');
+        // `agentcms verify` は CLI 版のサイトの話として書く（全員に命じない）
+        expect(FIRST_PROMPT).not.toContain('作業後は `agentcms verify` で検証してください');
+    });
+
+    /**
      * **タブに無いエージェントを、使えないことにしない。**
      *
      * タブに出すのは公式の CLI があるものだけだが、

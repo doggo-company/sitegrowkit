@@ -95,9 +95,11 @@ export const AGENT_TABS: AgentTab[] = [
  * 最初のプロンプト。**正本は `docs/AI_AGENTS.md`**（ずれたら試験が赤くなる）。
  */
 export const FIRST_PROMPT = `.agentcms/ のルールに従って作業してください。
-まず .agentcms/architecture.md と rules/boundaries.md を読み、
-変更前に対象を調査し、core/ は編集せず、
-作業後は \`agentcms verify\` で検証してください。
+まず .agentcms/architecture.md と .agentcms/rules/boundaries.md を読み、
+変更前に対象を調査し、core/ は編集しないでください。
+作業後の確かめ方は、このサイトの作り方で変わります（.agentcms/architecture.md の Runtime）。
+agentcms コマンドが使えるサイト（CLI 版・Docker）は \`agentcms verify\` で検証し、
+Mac アプリで作ったサイト（同梱の PHP と SQLite・Docker なし）は、変えた管理画面と公開ページを開いて確かめ、見たことを書いてください。
 タスク: <あなたの依頼内容>`;
 
 /** タブに無いエージェントを「使えない」ことにしない */

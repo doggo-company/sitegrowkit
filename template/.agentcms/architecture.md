@@ -11,9 +11,12 @@ Generated Agent CMS project. Two layers, never mix them:
 | `.agentcms/local/` | Local-only secrets (admin credentials etc.) | NOT AI context. Never read, print, or commit its contents |
 | `.agentcms/project.json` | Project identity + kit version metadata | agentcms CLI |
 
-Runtime: `agentcms dev` (Docker required) starts nginx+php / mysql / mailpit and finishes setup (deps, APP_KEY, migrate, seed, frontend build, health check). Ports live in `.env` (`APP_PORT` etc.). Quality gate: `agentcms verify`.
+Runtime — a site is made one of two ways; check which before running anything:
 
-Stack: Laravel 13 / PHP 8.5 / MySQL 8.4 / Inertia 3 + Vue 3 + TS (admin only) / Blade + plain CSS (public site) / Docker (php, mysql, mailpit) / Vite.
+- **CLI site** (made with `agentcms create`; the `agentcms` command works in this folder): `agentcms dev` (Docker required) starts nginx+php / mysql / mailpit and finishes setup (deps, APP_KEY, migrate, seed, frontend build, health check). DB = MySQL 8.4. Ports live in `.env` (`APP_PORT` etc.). Quality gate: `agentcms verify`.
+- **Mac app site** (made by the SiteGrowKit Mac app, usually under `~/SiteGrowKit Projects/`; `database/database.sqlite` exists; no `agentcms` command, no CLAUDE.md / AGENTS.md): **no Docker, no MySQL.** The app runs the PHP 8.5 bundled inside SiteGrowKit.app with PHP's built-in server on `127.0.0.1`, DB = SQLite (`database/database.sqlite`), mail goes to the log (`MAIL_MAILER=log`). Start/stop the site from the app, not from a terminal. `vendor/` holds production packages only and `public/build` is pre-built (no `node_modules`), so `agentcms verify`, Pest, Pint and PHPStan are not available here; verify by opening the changed admin screens and public pages and report what you saw. Changing admin Vue/TS needs a frontend rebuild (`pnpm install` + `pnpm run build`), which needs Node.js and pnpm on the Mac — say so instead of assuming it ran.
+
+Stack: Laravel 13 / PHP 8.5 / MySQL 8.4 (CLI site, Docker: php, mysql, mailpit) or SQLite (Mac app site, bundled PHP, no Docker) / Inertia 3 + Vue 3 + TS (admin only) / Blade + plain CSS (public site) / Vite.
 
 Data flow (CMS): `content/schemas/*.json` → Schema registry (core) → admin form/list + validation + model casts. Schema is the single source for content types.
 
