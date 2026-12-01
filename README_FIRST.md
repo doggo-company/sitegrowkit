@@ -4,6 +4,8 @@ SiteGrowKit を使っていただきありがとうございます。この 1 �
 
 > **名前について:** 旧名は Agent CMS Kit です。zip / `.tgz` のファイル名・CLI コマンド（`agentcms`）・`.agentcms/` ディレクトリは改名していません。以降の手順に旧名が出てきますが、そのまま打って正しく動きます。
 
+> **Mac でターミナルを使わずに始める方へ:** DMG で配る Mac アプリ（`SiteGrowKit.app`）を使ってください。Docker も Node.js も要りません。手順はアプリと一緒の案内（`packages/launcher/README_FIRST.md`）にあります。**このページは CLI 版（ターミナルと Docker を使う道・開発者向け）の手順です。**
+
 ## 1. お使いの環境を選ぶ
 
 | 環境 | 進み方 |

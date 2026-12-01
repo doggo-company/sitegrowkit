@@ -12,7 +12,7 @@ import { deploymentController } from './deploy-controller.mjs';
 import { serviceContainers } from './container-state.mjs';
 import { loginRecovery } from './login-recovery.mjs';
 import { welcomeState, checkWelcomeEnvironment, checkNativeEnvironment } from './welcome.mjs';
-import { cleanupUnfinished, createNativeSite, isNativeProject, nativeCredential, stopOrphan, nativeLoginLink, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
+import { cleanupUnfinished, createNativeSite, isNativeProject, nativeCredential, stopOrphan, nativeLoginLink, nativePasswordReset, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const steps = {
@@ -295,8 +295,17 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     if (!p) return json(res, 404, { error: 'サイトが見つかりません' });
     // 秘密情報は通常の状態配信に混ぜず、本人が操作したPOSTだけに返す。
     if (native && p.native && (url.pathname === '/api/login-info' || url.pathname === '/api/login-reset')) {
-      // Docker なしのサイト: アプリが用意した最初のメールアドレスとパスワードを見せる。再設定は「管理画面を開く」から入って行う。
-      if (url.pathname === '/api/login-reset') return json(res, 409, { error: '「管理画面を開く」から入り、アカウントの設定でパスワードを変えてください' });
+      // Docker なしのサイト: アプリが用意した最初のメールアドレスとパスワードを見せる。
+      // 忘れたときは、メールを送らずに、この PC のサイトの再設定画面を開くリンクを作る。
+      if (url.pathname === '/api/login-reset') {
+        if (data.target !== 'local') return json(res, 403, { error: 'ローカルサイト専用の操作です' });
+        if (busy || wizardBusy || wizard || scan || p.status !== 'running') return json(res, 409, { error: 'サイトが稼働中になり、他の処理が終わってからお試しください' });
+        if (data.confirmSite !== p.name) return json(res, 400, { error: '対象サイトを確認してください' });
+        busy = true;
+        try { return json(res, 200, await nativePasswordReset({ runtime: native, root: p.root, home }, data)); }
+        catch (error) { return json(res, 409, { error: error.message }); }
+        finally { busy = false; }
+      }
       const initial = await nativeCredential(p.root);
       if (!initial) return json(res, 409, { error: 'ログイン情報が見つかりません。「管理画面を開く」から入ってください' });
       return json(res, 200, { accounts: [{ name: '管理者', email: initial.email }], initial, loginUrl: p.url ? `${p.url}login` : '', native: true });

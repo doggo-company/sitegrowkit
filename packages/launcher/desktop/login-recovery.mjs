@@ -25,15 +25,19 @@ async function initialCredential(root) {
     return typeof value.email === 'string' && value.email.length <= 320 && typeof value.password === 'string' && value.password.length <= 1024 ? value : null;
   } catch { return null; }
 }
-async function invoke(root, payload) {
+// runner が無ければ Docker の app コンテナで、あれば Docker なしのサイトの同梱 PHP（{ command, args, env, missing }）で流す。
+async function invoke(root, payload, runner = null) {
   const php = (await readFile(new URL('./login-recovery.php', import.meta.url), 'utf8')).replace(/^<\?php\s*/, '');
   return new Promise((resolve, reject) => {
-    const child = spawn('docker', ['compose', 'exec', '-T', 'app', 'php', '-d', 'display_errors=0', '-r', php], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [command, args] = runner
+      ? [runner.command, [...runner.args, '-d', 'display_errors=0', '-r', php]]
+      : ['docker', ['compose', 'exec', '-T', 'app', 'php', '-d', 'display_errors=0', '-r', php]];
+    const child = spawn(command, args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'], ...(runner ? { env: runner.env } : {}) });
     let output = '', failed = false;
     const timer = setTimeout(() => { failed = true; child.kill('SIGKILL'); }, 15000);
     child.stderr.resume(); child.stdin.on('error', () => {});
     child.stdout.on('data', data => { output += data; if (output.length > 128*1024) {failed = true;child.kill('SIGKILL');} });
-    child.once('error', () => {clearTimeout(timer);reject(new Error('Dockerでローカルサイトを起動してからお試しください'));});
+    child.once('error', () => {clearTimeout(timer);reject(new Error(runner?.missing ?? 'Dockerでローカルサイトを起動してからお試しください'));});
     child.once('close', code => {
       clearTimeout(timer);
       try {
@@ -59,4 +63,15 @@ export async function loginRecovery(root, action, data) {
   if (action !== 'reset' || typeof data.email !== 'string' || data.email.length > 320) throw new Error('管理者を選び直してください');
   const result = await invoke(root, { action, email: data.email });
   return { url: `${base}/reset-password/${encodeURIComponent(result.token)}?email=${encodeURIComponent(result.email)}`, expiresMinutes: result.expiresMinutes };
+}
+
+/**
+ * Docker なしのサイトの「パスワードを忘れた」: 同梱の PHP で標準の再設定トークンだけを発行し、
+ * この PC の同じサイトの再設定画面の URL を返す。メールは送らない。パスワード・権限・2FA は変えない。
+ */
+export async function nativeLoginReset({ root, port, runner }, data) {
+  if (typeof data?.email !== 'string' || data.email.length > 320) throw new Error('管理者を選び直してください');
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error(errors.local_only);
+  const result = await invoke(root, { action: 'reset', email: data.email }, runner);
+  return { url: `http://127.0.0.1:${port}/reset-password/${encodeURIComponent(result.token)}?email=${encodeURIComponent(result.email)}`, expiresMinutes: result.expiresMinutes };
 }
