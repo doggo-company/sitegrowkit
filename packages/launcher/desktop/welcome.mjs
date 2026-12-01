@@ -31,3 +31,14 @@ export async function checkWelcomeEnvironment(home) {
  ];
  return {checks,ready:checks.every(c=>c.status==='pass')};
 }
+// 同梱の PHP で動かすときは Docker を確かめない。見るのは保存先だけ。
+const NATIVE_MIN_FREE = 2 * 1024 ** 3;
+export async function checkNativeEnvironment(home) {
+ let storage;
+ try {const info=await statfs(home);const temp=await mkdtemp(join(home,'.sitegrowkit-check-'));await rm(temp,{recursive:true});storage=Number(info.bavail)*Number(info.bsize);} catch {storage=null;}
+ const checks=[
+  {id:'runtime',title:'サイトを動かす準備',status:'pass',message:'必要なものはアプリに入っています。ほかに入れるものはありません'},
+  {id:'storage',title:'保存先と空き容量',status:storage!==null&&storage>=NATIVE_MIN_FREE?'pass':'fail',message:storage===null?'ホームフォルダに書き込めることを確認してください':storage>=NATIVE_MIN_FREE?'保存先に書き込めます。空き容量は'+(storage/1024**3).toFixed(1)+' GBです':'空き容量を2 GB以上あけてください'},
+ ];
+ return {checks,ready:checks.every(c=>c.status==='pass')};
+}

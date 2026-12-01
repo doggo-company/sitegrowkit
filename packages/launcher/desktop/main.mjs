@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { startDesktop } from './server.mjs';
+import { nativeRuntime } from './native.mjs';
 const appDir = join(dirname(fileURLToPath(import.meta.url)), '../app');
 // Finder 起動時にも同梱 Node と Docker を見つける。ホストの Node は不要。
 process.env.PATH = [dirname(process.execPath), ...(process.platform === 'darwin' ? ['/Applications/Docker.app/Contents/Resources/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'] : [process.env.PATH || '/usr/bin:/bin'])].join(':');
@@ -11,7 +12,9 @@ try {
   const { verifyIntegrity } = await load('wizard/integrity.js');
   const check = verifyIntegrity();
   if (!check.checked || !check.ok) throw new Error('同梱ファイルを確認できません。ZIPを展開し直してください');
-  const desktop = await startDesktop({ appDir });
+  // 同梱の PHP と見本サイトがあれば、Docker なしで作って動かす。
+  const native = nativeRuntime(join(appDir, '..'));
+  const desktop = await startDesktop({ appDir, native });
   const { openExternal } = await load('wizard/open.js');
   const result = await openExternal(desktop.url);
   if (!result.opened) {
@@ -25,7 +28,9 @@ try {
   }
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void desktop.close(); });
   await desktop.closed;
-} catch {
+} catch (error) {
+  // 画面には出さない。調べる人のために、種類だけをログに残す。
+  console.error(`起動失敗: ${error?.code ?? error?.name ?? 'unknown'}`);
   console.error('SiteGrowKitを起動できませんでした。配布フォルダを展開し直してください');
   if (process.platform === 'darwin') execFile('/usr/bin/osascript', ['-e', 'display alert "SiteGrowKit" message "起動できませんでした。配布フォルダを展開し直してください" as critical']);
   process.exitCode = 1;
