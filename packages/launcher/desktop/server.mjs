@@ -12,6 +12,9 @@ import { deploymentController } from './deploy-controller.mjs';
 import { serviceContainers } from './container-state.mjs';
 import { loginRecovery } from './login-recovery.mjs';
 import { welcomeState, checkWelcomeEnvironment, checkNativeEnvironment } from './welcome.mjs';
+import { aiService, handleAi } from './ai/service.mjs';
+import { defaultStore } from './ai/store.mjs';
+import { detectClis, openTerminalAt } from './ai/terminal.mjs';
 import { cleanupUnfinished, createNativeSite, isNativeProject, nativeCredential, stopOrphan, nativeLoginLink, nativePasswordReset, nativeStatus, startNativeSite, stopNativeSite } from './native.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
@@ -28,7 +31,7 @@ const equal = (a, b) => typeof a === 'string' && Buffer.byteLength(a) === Buffer
 const idFor = (path) => createHash('sha256').update(path).digest('hex').slice(0, 24);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
 
-export async function startDesktop({ appDir = join(here, '../app'), home = homedir(), pickFolder: suppliedPicker, openExternal: suppliedOpener, checkEnvironment, native = null } = {}) {
+export async function startDesktop({ appDir = join(here, '../app'), home = homedir(), pickFolder: suppliedPicker, openExternal: suppliedOpener, checkEnvironment, native = null, ai: aiOptions = {}, openTerminal = openTerminalAt, cliDirs } = {}) {
   // 同梱の PHP があるときは Docker を確かめない。
   checkEnvironment ??= native ? checkNativeEnvironment : checkWelcomeEnvironment;
   const load = (file) => import(pathToFileURL(join(appDir, 'dist', file)).href);
@@ -46,6 +49,8 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
   const welcome = await welcomeState(home);
   let environmentCheck;
   const children = new Set();
+  // AI の鍵とトークンはランチャー側だけ（Mac はキーチェーン）。サイトのフォルダには置かない。
+  const ai = aiService({ store: aiOptions.store ?? defaultStore(home), fetcher: aiOptions.fetcher, endpoints: aiOptions.endpoints, siwc: aiOptions.siwc });
   let persistence = Promise.resolve();
 
   async function validProject(path) {
@@ -226,7 +231,7 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
     lastRequest = Date.now();
     if (req.method === 'GET') {
       if (url.pathname === '/api/state') { if (Date.now() - lastScan > 10000 && !busy) void refresh(); return json(res, 200, view()); }
-      const assets = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/welcome.js': ['welcome.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/mark.png': ['mark.png', 'image/png'] };
+      const assets = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/welcome.js': ['welcome.js', 'text/javascript'], '/ai.js': ['ai.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/logo.png': ['logo.png', 'image/png'], '/mark.png': ['mark.png', 'image/png'] };
       const asset = assets[url.pathname];
       if (!asset) return json(res, 404, { error: '見つかりません' });
       res.setHeader('Content-Type', `${asset[1]}; charset=utf-8`); return res.end(await readFile(join(here, 'assets', asset[0])));
@@ -239,6 +244,8 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
       if (!environmentCheck) environmentCheck = checkEnvironment(home).finally(() => {environmentCheck = null;});
       return json(res, 200, await environmentCheck);
     }
+    if (url.pathname.startsWith('/api/ai/')) { const [status, result] = await handleAi(ai, url.pathname, data); return json(res, status, result); }
+    if (url.pathname === '/api/terminal-info') return json(res, 200, { clis: await detectClis(home, { dirs: cliDirs }) });
     if (url.pathname === '/api/welcome-complete') {
       try {await welcome.complete();return json(res, 200, {completed:true});}
       catch {return json(res, 500, {error:'初回案内の設定を保存できません。ホームフォルダへの書き込み権限を確認してください'});}
@@ -330,6 +337,12 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
       const ok = await operate(p, url.pathname === '/api/start' ? 'dev' : 'stop');
       return json(res, ok ? 202 : 409, ok ? { ok: true } : { error: '状態確認または他の処理が終わってからお試しください' });
     }
+    if (url.pathname === '/api/terminal') {
+      // 上級者向け: サイトのフォルダでターミナルを開くだけ。コマンドは打たない。
+      if (await validProject(p.root) !== p.root) return json(res, 404, { error: '保存先が見つかりません' });
+      const result = await openTerminal(p.root).catch(() => ({ opened: false }));
+      return json(res, result.opened ? 200 : 409, result.opened ? { opened: true } : { error: 'ターミナルを開けませんでした。「保存先を開く」からフォルダを開いてください' });
+    }
     if (url.pathname === '/api/folder') {
       if (await validProject(p.root) !== p.root) return json(res, 404, { error: '保存先が見つかりません' });
       return json(res, 200, { opened: (await openExternal(p.root)).opened });
@@ -343,7 +356,7 @@ export async function startDesktop({ appDir = join(here, '../app'), home = homed
   const closed = new Promise(resolve => server.once('close', resolve));
   const close = async () => {
     if (closing || busy || wizardBusy) return;
-    closing = true; clearInterval(idle);
+    closing = true; clearInterval(idle); ai.close();
     for (const child of children) child.kill('SIGTERM');
     server.close(); server.closeIdleConnections(); await closed;
   };

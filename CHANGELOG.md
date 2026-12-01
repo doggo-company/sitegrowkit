@@ -6,6 +6,15 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 未リリース — Mac アプリ：自分の AI の契約をつなげるようにしました（1期）
+
+- 右上の「AI をつなぐ」から、ChatGPT のプラン（Continue with ChatGPT・OpenAI 公式の Sign in with ChatGPT）と、OpenAI・Claude・Gemini の API キーをつなげます。ターミナルは要りません
+- 鍵とトークンはそのパソコンの中だけ（Mac はキーチェーン）に置き、サイトのフォルダや DOGGO のサーバーには送りません
+- つないだ AI で「見出しと説明文の案を出す」が使えます
+- サイトのカードに「ターミナルで開く（上級者向け）」を足しました。サイトのフォルダでターミナルを開くだけで、Claude Code や Codex は自分で起動し、自分の契約でログインします
+- 公開先の接続設定の「APIキーは入力しないでください」を、接続設定に限った言い方に直しました
+- 決めごとは [docs/AI_CONNECT.md](docs/AI_CONNECT.md)。まだのこと: Windows の資格情報マネージャー、ChatGPT のロゴ、Claude の月額プラン・Cursor（2期）
+
 ## 未リリース — Mac アプリ Desktop 2.7：Docker なしで始められるようにしました
 
 - Mac アプリに PHP 8.5 と見本サイトのもとを入れました。「新しいサイトをつくる」で `~/SiteGrowKit Projects/` に SQLite のサイトを作り、PHP の組み込みサーバーで起動して、ログインの入力なしで管理画面を開きます。Docker・Node.js・PHP・ターミナルの準備は要りません

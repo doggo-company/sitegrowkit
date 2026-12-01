@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import {
     AGENT_TABS,
+    APP_ENTRY_NOTE,
     FIRST_PROMPT,
     MCP_SETUP_COMMAND,
     OTHER_AGENTS_NOTE,
@@ -47,9 +48,8 @@ async function copy(what: string, text: string): Promise<void> {
         <DialogContent class="sm:max-w-2xl" data-testid="ai-setup-panel">
             <DialogHeader>
                 <DialogTitle>AI でカスタマイズする</DialogTitle>
-                <DialogDescription>
-                    お使いの AI
-                    エージェントをプロジェクトのフォルダで開き、やりたいことを日本語で伝えてください。
+                <DialogDescription data-testid="ai-setup-app-entry">
+                    {{ APP_ENTRY_NOTE }}
                 </DialogDescription>
             </DialogHeader>
 

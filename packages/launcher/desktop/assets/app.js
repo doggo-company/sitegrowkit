@@ -108,6 +108,7 @@ async function openAdmin(id, popup) {
 }
 async function act(action, id) {
   if (action === 'login-info') { void openLogin(id); return; }
+  if (action === 'terminal') { const site = siteState?.projects.find(p => p.id === id); if (site) void window.sgkOpenTerminal?.(site); return; }
   if (posting) return;
   posting = true; $('notice').textContent = '';
   // ユーザーのクリック中にタブを確保し、ポップアップ抑止を回避する。
