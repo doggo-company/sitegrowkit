@@ -131,6 +131,31 @@ describe("画面の AI 連携と docs/AI_AGENTS.md", () => {
     );
   });
 
+  /**
+   * **AI に最初に読ませる architecture.md が、Mac アプリのサイトにも合っている。**
+   *
+   * Mac アプリは `template/` をそのまま見本サイトとして配る（build-site-template.mjs）。
+   * 「Docker required・MySQL」だけだと、同梱 PHP と SQLite で動く Mac のサイトで
+   * AI が Docker を探しに行く（Desktop 2.7 まではそう書いてあった）。
+   */
+  it("配る architecture.md は CLI 版と Mac アプリの両方の動かし方を書いている", () => {
+    const arch = readFileSync(
+      join(repoRoot, "template/.agentcms/architecture.md"),
+      "utf8",
+    );
+
+    expect(arch, "CLI 版の Docker と MySQL が消えた").toContain(
+      "`agentcms dev` (Docker required)",
+    );
+    expect(arch).toContain("DB = MySQL 8.4");
+    expect(arch, "Mac アプリのサイトの説明が無い").toContain("**Mac app site**");
+    expect(arch).toContain("**no Docker, no MySQL.**");
+    expect(arch).toContain("DB = SQLite (`database/database.sqlite`)");
+    expect(arch).toContain("PHP 8.5 bundled inside SiteGrowKit.app");
+    // AI が読んではいけない場所を見分けの手がかりにしない
+    expect(arch).not.toMatch(/native\.json/);
+  });
+
   it("タブに無いエージェントを使えないことにしない、が両方に在る", async () => {
     expect((await shipped()).OTHER_AGENTS_NOTE).toContain("MCP");
     expect(docs()).toContain("MCP に対応していれば同じようにつなげます");

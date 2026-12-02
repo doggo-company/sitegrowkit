@@ -6,6 +6,11 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 未リリース — Mac アプリ Desktop 2.7.1：AI に読ませる案内を Mac のサイトに合わせました
+
+- 管理画面の「AI エージェントと繋ぐには」の最初のプロンプトを、CLI 版のサイト（Docker・`agentcms verify`）と Mac アプリのサイト（同梱の PHP と SQLite・Docker なし・画面で確かめる）の両方に当てはまる言い方にしました。正本の [docs/AI_AGENTS.md](docs/AI_AGENTS.md) も同じです
+- サイトに入る `.agentcms/architecture.md` の Runtime と Stack に、Mac アプリのサイトの動き方（同梱の PHP 8.5・SQLite・Docker と MySQL は使わない・`agentcms verify` は無い）を足しました。これまでは「Docker required・MySQL」だけでした
+
 ## 未リリース — Mac アプリ：自分の AI の契約をつなげるようにしました（1期）
 
 - 右上の「AI をつなぐ」から、ChatGPT のプラン（Continue with ChatGPT・OpenAI 公式の Sign in with ChatGPT）と、OpenAI・Claude・Gemini の API キーをつなげます。ターミナルは要りません

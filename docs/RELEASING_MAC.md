@@ -22,6 +22,8 @@ SGK_PHP_BINARY=<作った php> SGK_PHP_LICENSE_DIR=<spc の license フォルダ
   node scripts/package-gui.mjs --platform macos
 ```
 
+見本サイトのもとを作るときの composer は、PATH の先頭の `php` で動きます。PHP 8.3 より古いと止まるので、Homebrew なら `export PATH=/opt/homebrew/opt/php@8.5/bin:$PATH` を先に打ちます。
+
 `release/sitegrowkit-desktop-2.1-<本体の版>-macos-arm64.zip` ができます（この時点では署名していません）。
 
 ## 2. 署名・公証・DMG
