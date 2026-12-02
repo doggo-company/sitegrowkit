@@ -10,7 +10,7 @@ AI エージェント（Claude Code・Codex・Cursor など）と一緒にサイ
 ## WordPress を使っている方へ
 
 SiteGrowKit は、WordPress に置き換わるものではなく、案件によって選べる**もう 1 つの選択肢**です。
-管理画面には「投稿」「固定ページ」「メディア」「メニュー」「カスタムフィールド」など、WordPress で見慣れた名前を並べています。WordPress から書き出したファイル（WXR）から記事を取り込む手順は [docs/MIGRATE_FROM_WORDPRESS.md](docs/MIGRATE_FROM_WORDPRESS.md) にあります。
+管理画面には「投稿」「ページ」「メディア」「サイトのメニュー」「カスタムフィールド」など、WordPress で見慣れた名前を並べています（WordPress の「固定ページ」は、ここでは「ページ」です）。WordPress から書き出したファイル（WXR）から記事を取り込む手順は [docs/MIGRATE_FROM_WORDPRESS.md](docs/MIGRATE_FROM_WORDPRESS.md) にあります。
 
 ## 構成
 
@@ -18,6 +18,15 @@ SiteGrowKit は、WordPress に置き換わるものではなく、案件によ�
 - プロジェクトのテンプレート（`template/`）— Laravel 13 / PHP 8.5 / Inertia + Vue 3（管理画面）/ Blade + plain CSS（公開サイト）。Mac アプリでは同梱の PHP と SQLite で、CLI 版では Docker と MySQL 8.4 で動きます
 - Mac アプリ（`packages/launcher/`）— ダブルクリックで開くデスクトップ版。Node.js と PHP を同梱しています
 - `.agentcms/` — AI エージェント向けのルール・構成の説明の置き場所（`agentcms sync-agents` が CLAUDE.md / AGENTS.md を作ります）
+
+## 必要なもの
+
+始め方は 2 つあります。
+
+| 始め方 | 必要なもの |
+| --- | --- |
+| Mac アプリ（DMG） | macOS 13 以降・Apple シリコン（M1 以降）の Mac だけ。Docker・Node.js・PHP・ターミナルは要りません |
+| CLI 版（ターミナルで `agentcms`） | Docker Desktop（起動しておく）・Node.js 20 以上。Mac（Apple シリコン）か、Windows 11 の WSL2 の中で使います |
 
 ## Mac アプリで始める（ターミナルは使いません）
 
