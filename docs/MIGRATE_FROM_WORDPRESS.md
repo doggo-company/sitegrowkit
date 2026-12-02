@@ -150,7 +150,7 @@ docker compose exec app php artisan agentcms:wxr-plan wp-export.xml \
 `post` は作られていますが、**公開する設定はまだ入っていない**ためです。ダッシュボードの
 「記事を書けるようにする」を先に 1 回押してください（§2 の最後にも同じことを書いています）。
 
-**`skipped_nav_menu_item` / `skipped_attachment` / `shortcode_present` は止まりません。** ページは release-20260909 から `pages` へ入ります（`docs/release-20260909/wxr-pages.md`）。
+**`skipped_nav_menu_item` / `skipped_attachment` / `shortcode_present` は止まりません。** ページは `pages` へ入ります。
 「持ち込まないもの」を黙って消さずに数えて出しているだけです。
 
 ---

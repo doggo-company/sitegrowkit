@@ -27,7 +27,7 @@ final class OneTimeLoginController extends Controller
         if ($user === null) {
             return redirect()->route('login')->with(
                 'status',
-                'このリンクは使用済みか、期限が切れています。セットアップ画面に出ているメールアドレスとパスワードでログインしてください。',
+                'このリンクは使用済みか、期限が切れています。SiteGrowKit アプリの「管理画面を開く」からもう一度入るか、「ログイン情報」のメールアドレスとパスワードでログインしてください。',
             );
         }
 

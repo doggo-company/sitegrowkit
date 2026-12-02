@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 旧: Desktop 2.6（本体 0.9.4-rc5）専用。いまの版の DMG は scripts/sign-macos-desktop.mjs（docs/RELEASING_MAC.md）で作る。
 // 検証済み Desktop 2.1 を別名で署名・公証する。認証情報は Keychain から取得する。
 // prepare → submit-app → staple-app → package → submit-dmg → finish の順に実行する。
 import {execFileSync} from 'node:child_process';

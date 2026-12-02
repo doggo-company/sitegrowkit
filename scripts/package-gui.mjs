@@ -104,6 +104,63 @@ function ensureRuntime(target) {
   return join(extractDir, inner);
 }
 
+/* ---------- 1b. Docker なしの道: 同梱する PHP と見本サイトのもと ---------- */
+
+// runtime-manifest.json の php.targets に、版と SHA-256 を固定した PHP が決まっているときだけ同梱する。
+// 決まっていなければ、これまでどおり Docker の道だけの配布物を作る。
+function ensurePhpRuntime(platform) {
+  const target = manifest.php?.targets?.find((t) => t.platform === platform);
+  if (!target) {
+    info(`同梱する PHP が runtime-manifest.json に無いので、Docker なしの道は入れません（${platform}）`);
+    return null;
+  }
+  if (target.build === "spc") {
+    // 手元で spc から作った PHP。渡された実行ファイルを、manifest に固定した sha256 と照合する。
+    const binary = process.env[target.binaryEnv];
+    if (!binary || !existsSync(binary)) fail(`同梱する PHP を ${target.binaryEnv} で渡してください（runtime-manifest.json の php.command で作ったもの）`);
+    if (sha256(binary) !== target.sha256) fail(`PHP の checksum が runtime-manifest.json と一致しません: ${binary}`);
+    ok(`PHP checksum 一致: ${binary}`);
+    return { binary, licenseDir: process.env[target.licenseDirEnv] };
+  }
+  mkdirSync(runtimeCache, { recursive: true });
+  const archive = join(runtimeCache, target.file);
+  if (!existsSync(archive)) {
+    info(`PHP を取得します: ${target.file}`);
+    run("curl", ["-sSfL", "-o", archive, target.url]);
+  }
+  if (sha256(archive) !== target.sha256) fail(`PHP の checksum が一致しません: ${target.file}`);
+  ok(`PHP checksum 一致: ${target.file}`);
+  const extractDir = join(runtimeCache, `extracted-php-${platform}`);
+  rmSync(extractDir, { recursive: true, force: true });
+  mkdirSync(extractDir, { recursive: true });
+  run("tar", ["-xf", archive, "-C", extractDir]);
+  const binary = join(extractDir, target.binary ?? "php");
+  if (!existsSync(binary)) fail(`PHP の展開に失敗しました: ${target.file}`);
+  return { binary, license: target.license };
+}
+
+let siteTemplate;
+function buildSiteTemplate() {
+  if (siteTemplate) return siteTemplate;
+  siteTemplate = join(workDir, "site-template");
+  run("node", [join(repoRoot, "scripts/build-site-template.mjs"), siteTemplate], { stdio: "inherit" });
+  return siteTemplate;
+}
+
+function addNativeRuntime(resources, platform) {
+  const php = ensurePhpRuntime(platform);
+  if (!php) return false;
+  mkdirSync(join(resources, "php/bin"), { recursive: true });
+  cpSync(php.binary, join(resources, "php/bin/php"));
+  chmodSync(join(resources, "php/bin/php"), 0o755);
+  if (php.license) writeFileSync(join(resources, "php/LICENSE.txt"), `${php.license}\n`);
+  // spc が書き出した PHP と各ライブラリのライセンス全文を同梱する。
+  if (php.licenseDir && existsSync(php.licenseDir)) cpSync(php.licenseDir, join(resources, "php/license"), { recursive: true });
+  cpSync(buildSiteTemplate(), join(resources, "site-template"), { recursive: true, verbatimSymlinks: true });
+  ok("Docker なしで動かすための PHP と見本サイトを同梱しました");
+  return true;
+}
+
 /* ---------------- 2. CLI アプリ本体（依存解決済み）の用意 ---------------- */
 
 function buildAppTree() {
@@ -201,6 +258,9 @@ function writeIntegrityManifest(baseDir, appRel, runtimeRel, nodeBinRel) {
   for (const f of collectFiles(join(baseDir, "desktop"))) push(f);
   // bundled runtime の実行ファイル
   push(join(baseDir, nodeBinRel));
+  // Docker なしの道（同梱したときだけ在る）
+  push(join(baseDir, "php/bin/php"));
+  for (const rel of ["artisan", "public/index.php", "vendor/autoload.php", ".env.example"]) push(join(baseDir, "site-template", rel));
   // critical wizard assets
   for (const f of collectFiles(join(baseDir, appRel, "dist/wizard/assets")))
     push(f);
@@ -265,6 +325,7 @@ function buildMacos(appDir) {
   cpSync(join(repoRoot, "packages/launcher/desktop"), join(resources, "desktop"), { recursive: true });
   cpSync(runtimeSrc, join(resources, "runtime"), { recursive: true, verbatimSymlinks: true });
   chmodSync(join(resources, "runtime/bin/node"), 0o755);
+  addNativeRuntime(resources, "macos");
   // Node の LICENSE（同梱第三者ライセンス全文を含む）を verbatim で同梱
   cpSync(
     join(runtimeSrc, "LICENSE"),

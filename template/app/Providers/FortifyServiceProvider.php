@@ -102,6 +102,9 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::requestPasswordResetLinkView(fn (Request $request) => Inertia::render('auth/ForgotPassword', [
             'status' => $request->session()->get('status'),
+            // SiteGrowKit アプリが Docker なしで作ったこの PC の中のサイトは、メールを外へ送らない（MAIL_MAILER=log）。
+            // 送ったふりをせず、アプリから再設定画面を開く道を案内する。
+            'desktopNative' => app()->environment('local') && is_file(base_path('.agentcms/local/native.json')),
         ]));
 
         /* @chisel-email-verification */

@@ -1,6 +1,7 @@
 # Troubleshooting — 症状から引く
 
 まず `agentcms doctor` を実行してください。多くの問題は doctor が原因と修正手順を表示します。
+Mac アプリ（DMG・Docker なし）で作ったサイトのことは、アプリの画面と、DMG の中の「使い方ガイド」の「困ったとき」を見てください。このページは CLI 版（Docker）の症状が中心です。
 ここでは症状ベースで対処をまとめます。
 
 ## インストール・CLI
@@ -60,6 +61,7 @@
 ## 設定・認証
 
 ### 管理画面のログイン情報が分からない
+- アプリ（SiteGrowKit.app など）で作ったサイトは、サイト一覧の「ログイン情報・再設定」で確かめ・決め直せます（メールは送りません）
 - `.agentcms/local/admin-credentials.json` を開いてください（プロジェクトごとに自動生成・Git 対象外)
 - パスワードを変えたい場合: `.env` の `ADMIN_PASSWORD` を変更 → `agentcms dev`（seed が更新します）
 

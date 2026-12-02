@@ -31,6 +31,16 @@ export interface AgentTab {
     note?: string;
 }
 
+/**
+ * **AI の入口は SiteGrowKit アプリ（デスクトップ）の「AI をつなぐ」が先。**
+ *
+ * ChatGPT のプランや各社の API キーは、ターミナルを使わずにアプリの画面からつなぐ。
+ * 鍵はランチャー側（利用者のパソコン）にだけ置くので、本番サーバーにも配られるこの管理画面には入れない。
+ * 下のタブ（ターミナルで打つ 1 行）は**上級者向け**として残す。正本は `docs/AI_CONNECT.md`。
+ */
+export const APP_ENTRY_NOTE =
+    'ChatGPT のプランや API キーは、パソコンの SiteGrowKit アプリの右上「AI をつなぐ」から、ターミナルを使わずにつなげます。ここから下は、ターミナルで AI エージェントを使う上級者向けの手順です。';
+
 /** MCP をつなぐ道は 1 本（セットアップ画面の「AI エージェント連携」） */
 export const MCP_SETUP_COMMAND = 'agentcms setup';
 
@@ -85,9 +95,11 @@ export const AGENT_TABS: AgentTab[] = [
  * 最初のプロンプト。**正本は `docs/AI_AGENTS.md`**（ずれたら試験が赤くなる）。
  */
 export const FIRST_PROMPT = `.agentcms/ のルールに従って作業してください。
-まず .agentcms/architecture.md と rules/boundaries.md を読み、
-変更前に対象を調査し、core/ は編集せず、
-作業後は \`agentcms verify\` で検証してください。
+まず .agentcms/architecture.md と .agentcms/rules/boundaries.md を読み、
+変更前に対象を調査し、core/ は編集しないでください。
+作業後の確かめ方は、このサイトの作り方で変わります（.agentcms/architecture.md の Runtime）。
+agentcms コマンドが使えるサイト（CLI 版・Docker）は \`agentcms verify\` で検証し、
+Mac アプリで作ったサイト（同梱の PHP と SQLite・Docker なし）は、変えた管理画面と公開ページを開いて確かめ、見たことを書いてください。
 タスク: <あなたの依頼内容>`;
 
 /** タブに無いエージェントを「使えない」ことにしない */

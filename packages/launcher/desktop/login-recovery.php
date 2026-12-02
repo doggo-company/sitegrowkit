@@ -1,5 +1,5 @@
 <?php
-// ローカルDocker内でだけ呼び出す。生パスワード・トークンをログへ出力しない。
+// ローカルDocker内か、Docker なしのサイトの同梱 PHP でだけ呼び出す。生パスワード・トークンをログへ出力しない。
 ob_start();
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 8, JSON_THROW_ON_ERROR);
@@ -7,12 +7,19 @@ try {
     $app = require getcwd().'/bootstrap/app.php';
     $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     $db = config('database.connections.mysql');
-    if (! $app->environment('local') || config('database.default') !== 'mysql'
-        || ! is_array($db) || ($db['host'] ?? '') !== 'mysql' || ! empty($db['url'])
-        || ! empty($db['unix_socket']) || ! empty($db['read']) || ! empty($db['write'])) {
+    $docker = config('database.default') === 'mysql'
+        && is_array($db) && ($db['host'] ?? '') === 'mysql' && empty($db['url'])
+        && empty($db['unix_socket']) && empty($db['read']) && empty($db['write']);
+    // Docker なしのサイト（アプリの印があり、DB はサイトの中の SQLite）も、この PC の中だけのサイトとして受け付ける。
+    $sqlite = config('database.connections.sqlite');
+    $file = getcwd().'/database/database.sqlite';
+    $native = is_file(getcwd().'/.agentcms/local/native.json') && config('database.default') === 'sqlite'
+        && is_array($sqlite) && empty($sqlite['url']) && is_string($sqlite['database'] ?? null)
+        && is_file($file) && realpath($sqlite['database']) === realpath($file);
+    if (! $app->environment('local') || ! ($docker || $native)) {
         throw new RuntimeException('local_only');
     }
-    $admins = App\Models\User::query()->where('is_active', true)->whereIn('role', ['owner', 'administrator']);
+    $admins = App\Models\User::query()->where('is_active', true)->whereIn('role', ['owner', 'developer', 'administrator']); // 2026-09-28 から新しく作る管理者は制作者（developer）
     if (($input['action'] ?? '') === 'info') {
         $accounts = (clone $admins)->orderBy('id')->limit(100)->get(['id', 'name', 'email', 'role']);
         $initial = $input['initial'] ?? null;

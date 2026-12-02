@@ -6,6 +6,29 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 未リリース — Mac アプリ Desktop 2.7.1：AI に読ませる案内を Mac のサイトに合わせました
+
+- 管理画面の「AI エージェントと繋ぐには」の最初のプロンプトを、CLI 版のサイト（Docker・`agentcms verify`）と Mac アプリのサイト（同梱の PHP と SQLite・Docker なし・画面で確かめる）の両方に当てはまる言い方にしました。正本の [docs/AI_AGENTS.md](docs/AI_AGENTS.md) も同じです
+- サイトに入る `.agentcms/architecture.md` の Runtime と Stack に、Mac アプリのサイトの動き方（同梱の PHP 8.5・SQLite・Docker と MySQL は使わない・`agentcms verify` は無い）を足しました。これまでは「Docker required・MySQL」だけでした
+
+## 未リリース — Mac アプリ：自分の AI の契約をつなげるようにしました（1期）
+
+- 右上の「AI をつなぐ」から、ChatGPT のプラン（Continue with ChatGPT・OpenAI 公式の Sign in with ChatGPT）と、OpenAI・Claude・Gemini の API キーをつなげます。ターミナルは要りません
+- 鍵とトークンはそのパソコンの中だけ（Mac はキーチェーン）に置き、サイトのフォルダや DOGGO のサーバーには送りません
+- つないだ AI で「見出しと説明文の案を出す」が使えます
+- サイトのカードに「ターミナルで開く（上級者向け）」を足しました。サイトのフォルダでターミナルを開くだけで、Claude Code や Codex は自分で起動し、自分の契約でログインします
+- 公開先の接続設定の「APIキーは入力しないでください」を、接続設定に限った言い方に直しました
+- 決めごとは [docs/AI_CONNECT.md](docs/AI_CONNECT.md)。まだのこと: Windows の資格情報マネージャー、ChatGPT のロゴ、Claude の月額プラン・Cursor（2期）
+
+## 未リリース — Mac アプリ Desktop 2.7：Docker なしで始められるようにしました
+
+- Mac アプリに PHP 8.5 と見本サイトのもとを入れました。「新しいサイトをつくる」で `~/SiteGrowKit Projects/` に SQLite のサイトを作り、PHP の組み込みサーバーで起動して、ログインの入力なしで管理画面を開きます。Docker・Node.js・PHP・ターミナルの準備は要りません
+- 同梱の PHP は static-php-cli で作り、sha256 を `packages/launcher/runtime/runtime-manifest.json` に固定しています
+- 配る DMG を作る `scripts/sign-macos-desktop.mjs` を足しました。中の Node と PHP を hardened runtime で署名し（JIT を使う2つにだけ `allow-jit`）、アプリと DMG をそれぞれ公証して記録を添付します。手順は `docs/RELEASING_MAC.md`（リポジトリにあります）
+- 対象は macOS 13 以降の Apple シリコンの Mac です
+- Docker なしのサイトでも、アプリの「ログイン情報・再設定」→「再設定画面を開く」で、メールを送らずにパスワードを決め直せます（標準の再設定トークンを同梱の PHP で発行）。ログイン画面の「パスワードを忘れた」は、メールの欄を出さずにこの手順を案内します
+- まだのこと: Mac アプリで作ったサイトをアプリの画面からステージング・本番へ出すこと。Windows の Docker なしのアプリ
+
 ## 未リリース — Docker の入った VPS へ出せるようにしました
 
 - `.agentcms/deploy/<target>.json` に `"provider": "vps"` を書くと、`agentcms deploy setup / doctor / plan / staging / rollback` が Docker の入った Linux の VPS 1 台へ出します。Caddy（証明書を Let's Encrypt から自動で取得・更新）と MySQL を 1 つずつ置き、サイトごとに PHP-FPM と scheduler のコンテナ・DB・DB の利用者を分けます。手順は [docs/deployment/vps.md](docs/deployment/vps.md)、設計は ADR-0021
@@ -31,9 +54,9 @@ SiteGrowKit の変更履歴です。
 - 置き場所では、checksum まで置き終えたものだけを世代・戻す候補に数えます。`APP_URL` が localhost のままで `AGENTCMS_BACKUP_OFFSITE_PREFIX` が空なら送りません（同じ場所を共有して互いの世代を消し合わないため）。別のディレクトリの置き場所は、シンボリックリンクをたどった先が手元の private 領域の中なら送りません
 - 手元の置き場所（`storage/app/private/backups`）と 5 世代の整理は変えていません
 
-## 0.9.4-rc33 — ダッシュボードと権限の案内を揃えました（未配布）
+## 0.9.4-rc33 — ダッシュボードと権限の案内を揃えました
 
-rc32 の確認で見つかった 2 点を直した候補です。まだ配布していません。
+rc32 の確認で見つかった 2 点を直した候補です。2026-11-24 に GitHub の Pre-release（試し用の候補版）として CLI 版の zip を出しました。
 
 - ダッシュボードの全 5 歩を権限に合わせて表示します。編集者には「公開前チェック」のリンクを出さず、権限がないことを案内します
 - 読むだけの画面の案内は、変更できる役割を権限表から表示します。403 の画面にはこの案内を重ねません

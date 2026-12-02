@@ -35,6 +35,10 @@ async function openLogin(id) {
     if (!result.accounts.length) { $('login-notice').textContent = '有効な管理者が見つかりません。サイトのオーナーに確認してください';return; }
     if (result.initial) $('login-account').value = result.initial.email;
     selectLoginAccount(); $('login-open').href = result.loginUrl;
+    // Docker なしのサイトは、アプリが最初に用意したパスワードを出す（確かめはしない）。忘れたときの再設定はどちらのサイトでもここから（メールは送らない）。
+    document.querySelector('#login-dialog .login-reset').hidden = false;
+    $('login-title').textContent = 'ログイン情報・再設定';
+    $('initial-section').querySelector('p').textContent = result.native ? 'アプリが最初に用意したパスワードです。管理画面で変えた場合は、変えたものを使ってください。' : 'このパスワードで現在もログインできることを確認しています。';
     $('login-content').hidden = false; $('login-notice').textContent = ''; armLoginExpiry();
   } catch (error) {if (request === loginRequest) $('login-notice').textContent = error.message;}
 }
@@ -73,14 +77,49 @@ async function post(action, data = {}) {
   if (!response.ok) throw new Error(result.error || '操作できませんでした');
   return result;
 }
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+// 同梱の PHP で動かすとき: 見本入りのサイトを作り、できたら1回きりのログインで編集画面を開く。
+// 作っている間の別タブを白紙にしない。
+function waitingTab(popup) {
+  try {
+    // この画面の決まり（CSP）で直接の style は使えないので、操作画面と同じ style.css を読む。
+    const doc = popup.document; doc.title = 'サイトを用意しています — SiteGrowKit';
+    const css = doc.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('/style.css', location.href).href; doc.head.append(css);
+    const main = doc.createElement('main'); main.className = 'welcome__panel';
+    const title = doc.createElement('h1'); title.textContent = 'サイトを用意しています';
+    const text = doc.createElement('p'); text.textContent = '終わると、この画面がそのまま編集画面になります。10秒ほどお待ちください。';
+    main.append(title, text); doc.body.replaceChildren(main);
+  } catch { /* 開けなかったタブには書かない */ }
+}
+async function createNativeSite(popup, report) {
+  if (popup) waitingTab(popup);
+  await post('new');
+  for (;;) {
+    await wait(1000);
+    const data = await (await fetch('/api/state')).json();
+    if (data.creating) { report(`${data.creating.message}（${Math.floor((Date.now() - data.creating.startedAt) / 1000)}秒）`); continue; }
+    if (data.created?.error) throw new Error(data.created.error);
+    if (data.created?.id) { selected = data.created.id; await openAdmin(data.created.id, popup); return; }
+  }
+}
+async function openAdmin(id, popup) {
+  const { url } = await post('admin', { id });
+  if (popup) popup.location.replace(url); else window.open(url, '_blank', 'noopener');
+}
 async function act(action, id) {
   if (action === 'login-info') { void openLogin(id); return; }
+  if (action === 'terminal') { const site = siteState?.projects.find(p => p.id === id); if (site) void window.sgkOpenTerminal?.(site); return; }
   if (posting) return;
   posting = true; $('notice').textContent = '';
   // ユーザーのクリック中にタブを確保し、ポップアップ抑止を回避する。
   const popup = action === 'new' ? window.open('about:blank', '_blank') : null;
   if (popup) popup.opener = null;
   try {
+    if (action === 'new' && siteState?.native) {
+      await createNativeSite(popup, message => { $('notice').textContent = message; });
+      $('notice').textContent = '別のタブで編集画面を開きました。開かなかった場合は「管理画面を開く」を押してください';
+      await refresh(); return;
+    }
     const result = await post(action, { id });
     if (action === 'new') {
       const link = $('wizard-link'); link.href = result.url; link.hidden = false;
@@ -108,8 +147,15 @@ async function refresh() {
     if(!selected&&data.projects.length) selected=data.projects[0].id;
     $('empty').hidden = data.projects.length > 0;
     $('new').disabled = $('add').disabled = $('quit').disabled = data.busy;
+    document.querySelectorAll('[data-docker-only]').forEach(e => { e.hidden = data.native; });
+    if (data.version) $('app-version').textContent = `SiteGrowKit ${data.version}`;
     $('finish-setup').hidden = !data.wizardOpen; $('finish-setup').disabled = data.busy;
     if (!data.wizardOpen) $('wizard-link').hidden = true;
+    // 一覧から外れたサイト（Finder で名前を変えた・消した）のカードと見出しを残さない。
+    const ids = new Set(data.projects.map(p => p.id));
+    for (const [id, card] of cards) if (!ids.has(id)) { card.remove(); cards.delete(id); }
+    for (const [id, nav] of navItems) if (!ids.has(id)) { nav.remove(); navItems.delete(id); }
+    if (selected && !ids.has(selected)) selected = data.projects[0]?.id;
     for (const p of data.projects) {
       if(!navItems.has(p.id)) {const b=document.createElement('button');b.className='site-nav-item';b.addEventListener('click',()=>select(p.id,environment));navItems.set(p.id,b);$('site-nav').append(b);}
       const nav=navItems.get(p.id);nav.textContent=p.name;nav.dataset.state=p.status;nav.setAttribute('aria-current',String(selected===p.id));nav.hidden=!p.name.toLowerCase().includes($('search').value.toLowerCase());
@@ -117,11 +163,20 @@ async function refresh() {
         const card = $('card').content.firstElementChild.cloneNode(true);
         card.dataset.id = p.id; cards.set(p.id, card); $('projects').append(card);
         for (const button of card.querySelectorAll('button')) button.addEventListener('click', () => { void act(button.dataset.action, p.id); });
+        card.querySelector('[data-link=admin]').addEventListener('click', event => {
+          if (!siteState?.projects.find(x => x.id === p.id)?.native) return;
+          // ログインを求めずに入れるよう、押した時に1回きりのリンクを作る。
+          event.preventDefault(); const popup = window.open('about:blank', '_blank'); if (popup) popup.opener = null;
+          openAdmin(p.id, popup).catch(error => { popup?.close(); $('notice').textContent = error.message; });
+        });
       }
       const card = cards.get(p.id);
       card.hidden=selected!==p.id;
       card.querySelector('h3').textContent = p.name;
-      card.querySelector('.path').textContent = p.root;
+      // Docker なしの道では保存場所を画面に出さない（「保存先を開く」で Finder に出る）。
+      card.querySelector('.path').textContent = p.native ? '' : p.root; card.querySelector('.path').hidden = Boolean(p.native);
+      // Docker なしのサイトに再設定の口は無いので、ボタンは「ログイン情報」とだけ書く。
+      card.querySelector('[data-action=login-info]').textContent = 'ログイン情報・再設定';
       const status = card.querySelector('.status'); status.dataset.state = p.status;
       status.textContent = ({ running: '稼働中', stopped: '停止中', busy: '処理中', unknown: '未確認' })[p.status];
       let message = p.message;
@@ -131,7 +186,7 @@ async function refresh() {
       }
       card.querySelector('.message').textContent = message;
       const error = card.querySelector('.error'); error.hidden = !p.error;
-      error.textContent = p.error ? `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}` : '';
+      error.textContent = !p.error ? '' : p.native ? '前の操作を完了できませんでした。アプリを開き直して、もう一度お試しください' : `前の操作を完了できませんでした。Docker Desktopの起動とネット接続を確認して再試行してください。確認コード: ${p.error}`;
       card.querySelector('[data-action=start]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'running';
       card.querySelector('[data-action=login-info]').disabled = data.busy || data.checking || p.status !== 'running';
       card.querySelector('[data-action=stop]').disabled = data.busy || data.checking || data.wizardOpen || p.status === 'stopped';
@@ -142,6 +197,7 @@ async function refresh() {
       card.querySelector('.checked').textContent = p.checkedAt ? `最終確認 ${new Date(p.checkedAt).toLocaleTimeString('ja-JP')}` : '状態を確認中';
     }
     const current=data.projects.find(p=>p.id===selected);
+    document.querySelector('.environments').hidden=Boolean(current?.native);
     $('site-title').textContent=current?.name||'サイトを育てよう';
     $('site-description').textContent=current?'つくったあとも 大切に育てる':'小さなアイデアから あなたのサイトを育てよう';
     if(environment!=='local'&&selected) await refreshRemote();
@@ -159,6 +215,8 @@ function select(id,env) {
   selected=id;environment=env;remoteKey='';remoteState=null;
   form.hidden=env!=='local';
   $('local-panel').hidden=env!=='local';$('remote-panel').hidden=env==='local';
+  // Docker なしのサイトの公開（ステージング・本番）はまだ無いので、切り替えを出さない。
+  document.querySelector('.environments').hidden=Boolean(siteState?.projects.find(p=>p.id===id)?.native);
   for(const b of document.querySelectorAll('[data-env]')) b.setAttribute('aria-pressed',String(b.dataset.env===env));
   $('review').hidden=true;$('operation').hidden=true;$('remote-notice').textContent='';
   void refresh();

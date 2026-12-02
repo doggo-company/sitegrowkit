@@ -506,6 +506,12 @@ volumes:
  * - `bash backup.sh now` で 1 回だけ取る（手で・試験で）。引数なしは毎日 AGENTCMS_BACKUP_AT（UTC）に取り、
  *   記録がまだ無ければ立ち上がってすぐ 1 回取る
  */
+/*
+ * 🔴 台本の中で、変数のすぐ後ろに全角の文字（「（」など）を置かない。必ず ${name} と括る。
+ * macOS の /bin/bash 3.2 は UTF-8 のロケール（LC_CTYPE=UTF-8・C.UTF-8 など）だと「（」の 1 byte 目を
+ * 変数名の続きと読み、set -u で「unbound variable」になってその場で落ちる（鍵を外さずに exit 1）。
+ * 2026-11-30 に手元の試験が 6 件赤になった（Python から起こすと LC_CTYPE=C.UTF-8 が付く）。
+ */
 export function backupScript(n: VpsNames): string {
   return `#!/bin/bash
 # SiteGrowKit サイト "${n.site}" の夜のバックアップ（agentcms deploy が書く。手で変えても次の deploy で戻る）
@@ -617,12 +623,12 @@ run_once() {
   done
   if [ -n "$err" ]; then
     write_status failed "$err" "$id" "$started" "$(date -u +%s)"
-    log "失敗: $err（$id）"
+    log "失敗: \${err}（\${id}）"
     rmdir "$HOSTLOCK" 2>/dev/null; rmdir "$LOCK"
     return 1
   fi
   write_status ok "" "$id" "$started" "$(date -u +%s)"
-  log "取りました: $id（DB $db bytes・ファイル $files bytes）"
+  log "取りました: \${id}（DB \${db} bytes・ファイル \${files} bytes）"
   rmdir "$HOSTLOCK" 2>/dev/null; rmdir "$LOCK"
   return 0
 }

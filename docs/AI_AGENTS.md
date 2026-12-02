@@ -3,6 +3,16 @@
 SiteGrowKit は「AI がプロジェクトを毎回探索し直さなくてよい」ことを前提に設計されています。
 生成されたプロジェクトには、AI エージェント向けコンテキストが最初から含まれています。
 
+> **Mac アプリで作ったサイトでは:** `.agentcms/` のルールは入っていますが、CLAUDE.md・AGENTS.md と `agentcms` コマンドは入っていません。AI には下の「最初のプロンプト」で `.agentcms/` から読ませてください。Mac アプリのサイトは同梱の PHP 8.5 と SQLite で動き、Docker も MySQL も使いません。`agentcms verify` などのコマンドは CLI 版で作ったサイトのためのものなので、最初のプロンプトでも、Mac アプリのサイトでは管理画面と公開サイトの画面で確かめるよう頼んでいます。
+> 下の「AI をつなぐ」（画面右上）と「ターミナルで開く（上級者向け）」（サイトのカード）は、Mac アプリ Desktop 2.7.1 から入っています。
+
+## まず: アプリの「AI をつなぐ」から（ターミナル不要）
+
+ChatGPT のプランや各社（OpenAI・Claude・Gemini）の API キーは、パソコンの SiteGrowKit アプリの右上「**AI をつなぐ**」から、ターミナルを使わずにつなげます。鍵はそのパソコンの中（Mac はキーチェーン）にだけ置きます。
+決めごとと、できないこと（Claude・Gemini の月額プランはアプリの機能としてはつなげない など）は [AI_CONNECT.md](AI_CONNECT.md) にあります。
+
+この下は、**ターミナルで AI エージェントを使う上級者向け**です。アプリのサイトのカードにある「ターミナルで開く（上級者向け）」で、サイトのフォルダを作業場所にしたターミナルを開けます。
+
 ## コンテキストの仕組み（単一情報源）
 
 ```
@@ -44,9 +54,11 @@ CLAUDE.md / AGENTS.md ← 各エージェントが最初に読む入口ファイ
 
 ```
 .agentcms/ のルールに従って作業してください。
-まず .agentcms/architecture.md と rules/boundaries.md を読み、
-変更前に対象を調査し、core/ は編集せず、
-作業後は `agentcms verify` で検証してください。
+まず .agentcms/architecture.md と .agentcms/rules/boundaries.md を読み、
+変更前に対象を調査し、core/ は編集しないでください。
+作業後の確かめ方は、このサイトの作り方で変わります（.agentcms/architecture.md の Runtime）。
+agentcms コマンドが使えるサイト（CLI 版・Docker）は `agentcms verify` で検証し、
+Mac アプリで作ったサイト（同梱の PHP と SQLite・Docker なし）は、変えた管理画面と公開ページを開いて確かめ、見たことを書いてください。
 タスク: <あなたの依頼内容>
 ```
 
@@ -57,7 +69,7 @@ CLAUDE.md / AGENTS.md ← 各エージェントが最初に読む入口ファイ
 - `core/` は**読み取り専用**。拡張は公開されている拡張点（`core/src/Contracts/`・`core/config/`）経由のみ
 - サイト固有の実装は `app/` / `modules/` / `content/schemas/` / `resources/`
 - コンテンツ型はスキーマ駆動: `content/schemas/*.json` が唯一の定義場所
-- 完了条件は「AI ができたと言った」ではなく `agentcms verify` の全ゲート通過
+- 完了条件は「AI ができたと言った」ではなく `agentcms verify` の全ゲート通過（Mac アプリのサイトにはこのコマンドが無いので、変えた画面を開いて確かめたこと）
 - 秘密情報（`.env`、`.agentcms/local/`）をコード・ログ・コミットへ出さない
 
 ## コンテキストが壊れた・古くなったとき

@@ -28,5 +28,69 @@
         "binary": "bin/node"
       }
     ]
+  },
+  "php": {
+    "$comment": "Docker なしの道で同梱する PHP。公開ビルドには sha256 の公開値が無いので、static-php-cli の spc（GitHub Releases の sha256 と照合したもの）で手元でビルドし、出来た実行ファイルの sha256 を固定する。package-gui は SGK_PHP_BINARY に渡した実行ファイルをこの sha256 と照合してから同梱する。",
+    "version": "8.5.13",
+    "builtAt": "2026-11-29T05:27:58Z",
+    "builder": {
+      "tool": "static-php-cli",
+      "version": "2.8.5",
+      "file": "spc-macos-aarch64.tar.gz",
+      "url": "https://github.com/crazywhalecc/static-php-cli/releases/download/2.8.5/spc-macos-aarch64.tar.gz",
+      "sha256": "acf2f25d56d0cbf8e65aa82e5054fef555f7be7c5c38046c6e0819f266d83225",
+      "checksumSource": "https://api.github.com/repos/crazywhalecc/static-php-cli/releases/latest（assets[].digest）"
+    },
+    "command": "spc download --with-php=8.5 --for-extensions=<extensions> --for-libs=libjpeg,libpng,libwebp,freetype,libavif --prefer-pre-built && spc build <extensions> --build-cli --with-libs=libjpeg,libpng,libwebp,freetype,libavif（作業場所は /tmp/sitegrowkit-php。実行ファイルに作った人のホームの場所を残さないため）",
+    "extensions": [
+      "bcmath",
+      "ctype",
+      "curl",
+      "dom",
+      "exif",
+      "fileinfo",
+      "filter",
+      "gd",
+      "iconv",
+      "intl",
+      "mbstring",
+      "opcache",
+      "openssl",
+      "pcntl",
+      "pdo",
+      "pdo_mysql",
+      "pdo_sqlite",
+      "phar",
+      "posix",
+      "session",
+      "simplexml",
+      "sodium",
+      "sqlite3",
+      "tokenizer",
+      "xml",
+      "xmlreader",
+      "xmlwriter",
+      "zip",
+      "zlib"
+    ],
+    "gd": {
+      "jpeg": true,
+      "png": true,
+      "webp": true,
+      "freetype": true,
+      "avif": true
+    },
+    "targets": [
+      {
+        "platform": "macos",
+        "os": "darwin",
+        "arch": "arm64",
+        "build": "spc",
+        "binaryEnv": "SGK_PHP_BINARY",
+        "sha256": "e94e07dd73ac22236f0379f9935154f0148063f7def6d3902ef04f0b30d17b5a",
+        "bytes": 76625568,
+        "licenseDirEnv": "SGK_PHP_LICENSE_DIR"
+      }
+    ]
   }
 }

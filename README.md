@@ -10,15 +10,44 @@ AI エージェント（Claude Code・Codex・Cursor など）と一緒にサイ
 ## WordPress を使っている方へ
 
 SiteGrowKit は、WordPress に置き換わるものではなく、案件によって選べる**もう 1 つの選択肢**です。
-管理画面には「投稿」「固定ページ」「メディア」「メニュー」「カスタムフィールド」など、WordPress で見慣れた名前を並べています。WordPress から書き出したファイル（WXR）から記事を取り込む手順は [docs/MIGRATE_FROM_WORDPRESS.md](docs/MIGRATE_FROM_WORDPRESS.md) にあります。
+管理画面には「投稿」「ページ」「メディア」「サイトのメニュー」「カスタムフィールド」など、WordPress で見慣れた名前を並べています（WordPress の「固定ページ」は、ここでは「ページ」です）。WordPress から書き出したファイル（WXR）から記事を取り込む手順は [docs/MIGRATE_FROM_WORDPRESS.md](docs/MIGRATE_FROM_WORDPRESS.md) にあります。
 
 ## 構成
 
 - `agentcms` CLI（`packages/cli/`）— create / doctor / dev / stop / test / verify / sync-agents / template import / figma import / deploy
-- プロジェクトのテンプレート（`template/`）— Laravel 13 / PHP 8.5（Docker）/ MySQL 8.4 / Inertia + Vue 3（管理画面）/ Blade + plain CSS（公開サイト）
+- プロジェクトのテンプレート（`template/`）— Laravel 13 / PHP 8.5 / Inertia + Vue 3（管理画面）/ Blade + plain CSS（公開サイト）。Mac アプリでは同梱の PHP と SQLite で、CLI 版では Docker と MySQL 8.4 で動きます
+- Mac アプリ（`packages/launcher/`）— ダブルクリックで開くデスクトップ版。Node.js と PHP を同梱しています
 - `.agentcms/` — AI エージェント向けのルール・構成の説明の置き場所（`agentcms sync-agents` が CLAUDE.md / AGENTS.md を作ります）
 
-## 自分でホストする
+## 必要なもの
+
+始め方は 2 つあります。
+
+| 始め方 | 必要なもの |
+| --- | --- |
+| Mac アプリ（DMG） | macOS 13 以降・Apple シリコン（M1 以降）の Mac だけ。Docker・Node.js・PHP・ターミナルは要りません |
+| CLI 版（ターミナルで `agentcms`） | Docker Desktop（起動しておく）・Node.js 20 以上。Mac（Apple シリコン）か、Windows 11 の WSL2 の中で使います |
+
+## Mac アプリで始める（ターミナルは使いません）
+
+Mac では、配布する DMG のアプリだけでサイトを作れます。Docker・Node.js・PHP・ターミナルの準備は要りません（Node.js と PHP はアプリに入っています）。
+
+1. `sitegrowkit-desktop-<アプリの版>-<本体の版>-macos-arm64.dmg` を開き、`SiteGrowKit.app` を `Applications` へドラッグします
+2. `SiteGrowKit` を開くと、ブラウザに「はじめる」の画面が出ます
+3. 「新しいサイトをつくる」を押すと、`~/SiteGrowKit Projects/` にサイトができ、管理画面がそのまま開きます
+
+- 対象: macOS 13 以降・Apple シリコン（M1 以降）の Mac。Intel の Mac は対象外です
+- アプリと DMG は DOGGO COMPANY K.K の Developer ID で署名し、Apple の公証を受けています
+- サイトのデータは SQLite に入ります。サイトの起動・停止・管理画面を開くのは、アプリのサイト一覧から行います
+- Mac アプリで作ったサイトから、アプリの画面でステージング・本番へ出す機能はまだありません
+
+配る DMG の作り方（配る側の Mac で行います）は `docs/RELEASING_MAC.md`（リポジトリにあります） にあります。
+
+Windows のアプリ（Docker なし）は準備中です。いまの Windows の手順は、下の CLI 版（WSL2 と Docker を使う道）です。
+
+## 自分でホストする（CLI 版・開発者向け）
+
+ここから下は、ターミナルで `agentcms` を使う道です。Docker Desktop を使います。
 
 ### 1. 配布物（zip と .tgz）を作る
 
@@ -59,7 +88,8 @@ agentcms dev           # Docker の起動から依存・build・DB・health chec
 
 ### 動作を確かめた環境
 
-- macOS（Apple Silicon）+ Docker Desktop
+- Mac アプリ: macOS（Apple シリコン）。Docker なし
+- CLI 版: macOS（Apple Silicon）+ Docker Desktop
 - Windows 11 + WSL2 + Docker Desktop（確かめた範囲は [docs/WINDOWS_WSL2.md](docs/WINDOWS_WSL2.md)）
 - Windows のネイティブ（PowerShell / cmd）には対応していません
 
@@ -71,7 +101,9 @@ DOGGO Company株式会社がサーバーを用意して動かすホスティン�
 
 | 目的 | ドキュメント |
 | --- | --- |
-| 最初のサイトを起動する | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
+| Mac アプリで始める | 上の「Mac アプリで始める」 |
+| 配る DMG を作る（署名・公証） | `docs/RELEASING_MAC.md`（リポジトリにあります） |
+| 最初のサイトを起動する（CLI 版） | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
 | 管理画面で記事・項目・URL を編集する | [docs/EDITOR_QUICKSTART.md](docs/EDITOR_QUICKSTART.md) |
 | AI エージェントと開発する | [docs/AI_AGENTS.md](docs/AI_AGENTS.md) |
 | プロジェクトの構造を知る | [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) |
