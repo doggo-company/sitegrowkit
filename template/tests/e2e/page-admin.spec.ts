@@ -65,6 +65,10 @@ test.describe('ページの管理', () => {
         await page.getByTestId('page-slug-input').fill(slug.empty);
         await page.getByRole('button', { name: '作成する' }).click();
 
+        // 作るとそのままブロック編集が開く（#25）。構成と公開ボタンはページ設定（/edit）の画面で見る
+        await expect(page).toHaveURL(/\/admin\/pages\/\d+\/editor$/);
+        await page.goto(page.url().replace(/\/editor$/, '/edit'));
+
         // 空を黙って空白にしない
         await expect(page.getByTestId('page-composition-empty')).toContainText(
             'まだブロックがありません',

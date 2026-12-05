@@ -83,10 +83,14 @@ const { isCurrentUrl } = useCurrentUrl();
                     >
                         <component :is="item.icon" />
                         <span>{{ item.title }}</span>
-                        <!-- WordPress での呼び名（「投稿」など・#25）。名前の横に小さく -->
+                        <!--
+                            WordPress での呼び名（「投稿」など・#25）。名前の横に小さく。
+                            文字色は行の色を引き継ぐ: text-muted-foreground だと選ばれた行の背景（sidebar-accent）の上で
+                            コントラスト 4.16 になり、axe の color-contrast（4.5 以上）で落ちた（accessibility.spec の /admin/news・/admin/works）
+                        -->
                         <span
                             v-if="item.hint"
-                            class="rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                            class="rounded border px-1 text-[10px] leading-4"
                             data-testid="nav-hint"
                             >{{ item.hint }}</span
                         >
