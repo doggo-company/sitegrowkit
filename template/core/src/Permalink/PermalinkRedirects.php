@@ -94,7 +94,7 @@ final class PermalinkRedirects
          *
          * 業種を選び直して `/news-2` → `/works-2` → `/news-2` と戻すと、`/news-2` → `/works-2` の
          * 古いルールが残り、`/works-2` → `/news-2` と輪になる。`RedirectResolver` は輪を断るので、
-         * 古い `/works-2` が 404 になっていた。固定ページの URL 変更（`UpdatePageMetadata`）と同じ作法。
+         * 古い `/works-2` が 404 になっていた。ページの URL 変更（`UpdatePageMetadata`）と同じ作法。
          * 手で作った転送には触らない。
          */
         $newPath = $target === '/' ? null : RedirectPath::normalize($target);
