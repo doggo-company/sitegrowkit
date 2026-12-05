@@ -46,10 +46,9 @@ test.describe('UX 一周 10 周目', () => {
         await page.getByTestId('page-title-input').fill('はじめての方へ');
         await page.getByTestId('page-slug-input').fill(slug);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        const edit = page.url();
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        const edit = page.url().replace(/\/editor$/, '/edit');
 
-        await page.goto(edit.replace(/\/edit$/, '/editor'));
         await page.getByTestId('canvas-empty-start').click();
         await page.locator('#prop-text').fill('はじめての方へ');
         await page.locator('#prop-text').press('Tab');

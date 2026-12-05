@@ -3,6 +3,7 @@ import {
     adminNavEntries,
     ADMIN_NAV_GROUPS,
     buildAdminNav,
+    CONTENT_TYPE_HINT,
 } from '@/lib/admin-nav';
 import type { AdminNavInput } from '@/lib/admin-nav';
 
@@ -322,5 +323,29 @@ describe('自動バックアップの失敗の印', () => {
         expect(
             backupItem({ ...inputFor('administrator'), backupAlert: 1 }),
         ).toBeUndefined();
+    });
+});
+
+describe('WordPress の「投稿」から辿れる（WP 利用者の検証 2026-12-05 #25）', () => {
+    const entries = adminNavEntries({
+        contentTypes,
+        capabilities: ROLES.owner,
+    });
+    const byHref = (href: string) =>
+        entries.find((entry) => entry.href === href);
+
+    it('ニュース・実績のような投稿タイプには「投稿」と添える', () => {
+        expect(byHref('/admin/news')?.hint).toBe(CONTENT_TYPE_HINT);
+        expect(byHref('/admin/works')?.hint).toBe(CONTENT_TYPE_HINT);
+        expect(CONTENT_TYPE_HINT).toBe('投稿');
+    });
+
+    it('名前が「投稿」なら重ねて添えない', () => {
+        expect(byHref('/admin/post')?.hint).toBeUndefined();
+    });
+
+    it('投稿タイプでない項目には添えない', () => {
+        expect(byHref('/admin/pages')?.hint).toBeUndefined();
+        expect(byHref('/admin/media')?.hint).toBeUndefined();
     });
 });

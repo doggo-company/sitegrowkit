@@ -10,9 +10,7 @@ async function openUpload(page: Page) {
     await page.getByTestId('page-title-input').fill('画像の確認');
     await page.getByTestId('page-slug-input').fill(`upload-${Date.now()}`);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-    await page.getByTestId('page-editor-link').click();
-    await page.waitForURL(/\/editor$/);
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('editor-empty-start').click();
     await page.getByTestId('palette-image').click();
     await page.getByTestId('media-picker-open').first().click();

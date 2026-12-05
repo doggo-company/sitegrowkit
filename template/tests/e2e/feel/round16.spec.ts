@@ -23,9 +23,7 @@ test('N1: スマホの下の帯の保存の表示は、切れずに全部読め�
     await page.getByTestId('page-title-input').fill(`保存表示 ${stamp}`);
     await page.getByTestId('page-slug-input').fill(`save-${stamp}`);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-    await page.getByTestId('page-editor-link').click();
-    await page.waitForURL(/\/editor$/);
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('editor-empty-start').click();
     await expect(page.getByTestId('editor-save-state')).toContainText(
         '保存済み',
@@ -79,9 +77,7 @@ test('N1-2: 置いた直後も下の「公開する」が見えていて、打�
     await page.getByTestId('page-title-input').fill(`置いた直後 ${stamp}`);
     await page.getByTestId('page-slug-input').fill(`placed-${stamp}`);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-    await page.getByTestId('page-editor-link').click();
-    await page.waitForURL(/\/editor$/);
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('editor-empty-start').click();
     await expect(page.getByTestId('editor-save-state')).toContainText(
         '保存済み',

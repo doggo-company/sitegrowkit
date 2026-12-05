@@ -134,8 +134,10 @@ test.describe('打った内容を黙って消さない（R14）', () => {
         await page.getByTestId('page-title-input').fill(`離れる ${slug}`);
         await page.getByTestId('page-slug-input').fill(slug);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-        const editUrl = page.url();
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        // 作ると本文が開く（#25）。ここで見るのは「設定 → ブロック編集 → 戻る」なので、設定から入り直す
+        const editUrl = page.url().replace(/\/editor$/, '/edit');
+        await page.goto(editUrl);
         await page.getByTestId('page-editor-link').click();
         await page.waitForURL(/\/editor$/);
         const editorUrl = page.url();

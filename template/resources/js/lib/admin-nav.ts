@@ -81,6 +81,14 @@ const contentTypeIcons: Record<string, NavItem['icon']> = {
     works: Briefcase,
 };
 
+/**
+ * 投稿タイプの項目に添える WordPress での呼び名（WP 利用者の検証 2026-12-05 #25）。
+ *
+ * 既定の投稿タイプは「ニュース」「実績」で、業種を選ぶと「お知らせ」「施工事例」などに変わる。
+ * WordPress から来た人はサイドバーで「投稿」を探すので、名前は変えずに「投稿」と添える。
+ */
+export const CONTENT_TYPE_HINT = '投稿';
+
 /** 「記事を書けるようにする」1 クリック（WP 一周 2026-09-03 / 効くもの ①） */
 export interface AdminNavQuickStart {
     typeId: string;
@@ -185,6 +193,11 @@ export function adminNavEntries(input: AdminNavInput): AdminNavEntry[] {
             href: type.href,
             icon: contentTypeIcons[type.id] ?? FileStack,
             group: 'content',
+            // WordPress の「投稿」を探す人が、ここだと分かるように（#25）。
+            // 名前に「投稿」が入っていれば、重ねて添えない
+            hint: type.label.includes(CONTENT_TYPE_HINT)
+                ? undefined
+                : CONTENT_TYPE_HINT,
         })),
         {
             title: 'ページ',

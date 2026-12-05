@@ -186,16 +186,40 @@ final class PageAdminController
         // URL を空のまま作った人には、付いた URL を言う（どの URL になったかを知らない）
         $slug = (string) ($result->data['page']['slug'] ?? '');
         $drafted = trim((string) $request->input('slug', '')) === '' && $slug !== '';
+        $page = $result->data['page'];
 
         if ($replacing !== null) {
-            return $this->toEdit((int) $result->data['page']['id'], "ページを作成しました（URL: /{$slug}）。公開すると、同じ名前の見本の代わりにこのページが出ます");
+            return $this->toCreated($page, "ページを作成しました（URL: /{$slug}）。公開すると、同じ名前の見本の代わりにこのページが出ます");
         }
 
         if ($drafted && is_string($shown) && $shown !== '' && $shown !== $slug) {
-            return $this->toEdit((int) $result->data['page']['id'], "ページを作成しました。URL は /{$slug} です（画面に出ていた /{$shown} は、ほかのページが使っていました）");
+            return $this->toCreated($page, "ページを作成しました。URL は /{$slug} です（画面に出ていた /{$shown} は、ほかのページが使っていました）");
         }
 
-        return $this->toEdit((int) $result->data['page']['id'], $drafted ? "ページを作成しました（URL: /{$slug}）" : 'ページを作成しました');
+        return $this->toCreated($page, $drafted ? "ページを作成しました（URL: /{$slug}）" : 'ページを作成しました');
+    }
+
+    /**
+     * 作ったばかりのページは、**そのまま本文（ブロック編集）へ**進める（WP 利用者の検証 2026-12-05 #25）。
+     *
+     * 以前はページ設定へ戻り、もう一度「ブロックを編集」を押さないと本文に入れなかった。
+     * WordPress の「新規追加」や Elementor は、作るとすぐ本文の編集が開く。空のページで
+     * 設定画面に来ても、できるのは「ブロックを編集」を押すことだけだった。
+     * document で管理しないページ（編集する本文が無い）だけは、これまでどおりページ設定へ。
+     *
+     * @param  array<string, mixed>  $page
+     */
+    private function toCreated(array $page, string $message): RedirectResponse
+    {
+        $id = (int) ($page['id'] ?? 0);
+
+        if (($page['managedBy'] ?? null) !== Page::MANAGED_BY_DOCUMENT) {
+            return $this->toEdit($id, $message);
+        }
+
+        $this->toast($message);
+
+        return redirect()->route('admin.pages.editor', ['id' => $id]);
     }
 
     /**

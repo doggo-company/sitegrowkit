@@ -39,8 +39,9 @@ test.describe('UX 一周 13 周目（ブラウザの「戻る」）', () => {
         await page.getByTestId('page-title-input').fill('コースと月謝');
         await page.getByTestId('page-slug-input').fill(`round13-back-${Date.now()}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        const edit = page.url();
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        const edit = page.url().replace(/\/editor$/, '/edit');
+        await page.goto(edit);
         await expect(page.locator('main')).toContainText('まだ空です');
 
         await page.getByRole('link', { name: 'ブロックを編集' }).first().click();

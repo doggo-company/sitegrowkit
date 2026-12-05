@@ -158,9 +158,8 @@ test('気づきの有無で、Canvas の幅が変わらない', async ({ page })
     await page.fill('#page-title', `レイアウト確認 ${slug}`);
     await page.fill('#page-slug', slug);
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/admin/pages/*/edit');
-
-    await page.getByTestId('page-editor-link').click();
+    // 作るとそのまま本文（ブロック編集）が開く（#25）
+    await page.waitForURL('**/admin/pages/*/editor');
     await page.getByTestId('palette-section').click();
     await page.getByTestId('layer-section').click();
 

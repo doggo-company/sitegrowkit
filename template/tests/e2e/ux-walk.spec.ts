@@ -17,8 +17,7 @@ test.describe('UX 一周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`空 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-empty-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        await page.goto(page.url().replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
 
         const empty = page.getByTestId('canvas-empty');
         await expect(empty).toBeVisible();
@@ -60,7 +59,9 @@ test.describe('UX 一周の回帰', () => {
         await page.goto('/admin/pages/create');
         await page.getByTestId('page-title-input').fill('料金のご案内');
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        // 作ると本文（ブロック編集）が開く（#25）。ここで見るのはページ設定
+        await page.goto(page.url().replace(/\/editor$/, '/edit'));
 
         await expect(page.locator('main')).toContainText('price');
     });
@@ -77,8 +78,7 @@ test.describe('UX 一周 第 1 周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`第1周 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-r1-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        await page.goto(page.url().replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
 
         await expect(page.getByTestId('breakpoint-mobile')).toHaveText(
             'スマホ',
@@ -145,9 +145,8 @@ test.describe('UX 一周 第 1 周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`メニュー用 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-menu-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        const edit = page.url();
-        await page.goto(edit.replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        const edit = page.url().replace(/\/editor$/, '/edit');
         await page.getByTestId('canvas-empty-start').click();
         await expect(page.getByTestId('editor-save-state')).toContainText(
             '保存済み',
@@ -207,8 +206,7 @@ test.describe('UX 一周 第 2 周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`スマホ ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-r2-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        await page.goto(page.url().replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
         const outside = await page
             .locator('[aria-label=画面幅] > *')
             .evaluateAll(
@@ -232,8 +230,7 @@ test.describe('UX 一周 第 4 周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`第4周 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-r4-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        await page.goto(page.url().replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
         await page.getByTestId('canvas-empty-start').click();
         await page.getByTestId('palette-container').click();
         await expect(page.locator('#prop-layout option')).toContainText([
@@ -267,9 +264,8 @@ test.describe('UX 一周 第 7 周の回帰', () => {
         await page.getByTestId('page-title-input').fill(`第7周 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`ux-r7-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-        const edit = page.url();
-        await page.goto(edit.replace(/\/edit$/, '/editor'));
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        const edit = page.url().replace(/\/editor$/, '/edit');
         await page.getByTestId('canvas-empty-start').click();
         await page.getByTestId('palette-container').click();
         await page.locator('#prop-layout').selectOption('grid');
