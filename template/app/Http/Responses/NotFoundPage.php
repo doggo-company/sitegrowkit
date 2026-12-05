@@ -25,7 +25,7 @@ final class NotFoundPage
             if ($request->is('admin', 'admin/*')) {
                 return response()->view('errors.admin-404', [], 404);
             }
-            // 通常の固定ページと同じサイトの枠を選ぶ。独自ページに結び付いた原本の枠は流用しない。
+            // 通常のページと同じサイトの枠を選ぶ。独自ページに結び付いた原本の枠は流用しない。
             $layout = app(DocumentPageView::class)->siteLayout();
             $title = 'ページが見つかりません';
             if ($layout !== 'layouts.public') {

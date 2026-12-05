@@ -83,7 +83,7 @@ final class DocumentPageView
                 $isFront && $layout === 'layouts.public' => null,
                 default => $page->title,
             },
-            // トップは本文から始め、通常の固定ページには題の帯を出す
+            // トップは本文から始め、通常のページには題の帯を出す
             'band' => $this->bandFor($page, $version->document, $isFront),
             // kit 既定の枠に載っているか。トップは帯を出さないので、帯の有無では見分けられない
             'siteFrame' => $onSiteLayout,
@@ -158,7 +158,7 @@ final class DocumentPageView
     }
 
     /**
-     * 通常の固定ページの題の帯。トップは本文のブロックから始めるため出さない。
+     * 通常のページの題の帯。トップは本文のブロックから始めるため出さない。
      * 公開と編集画面の Canvas が同じ判定を使う。通常ページの見出し重複の判定は維持する。
      *
      * @param  array<string, mixed>  $document
