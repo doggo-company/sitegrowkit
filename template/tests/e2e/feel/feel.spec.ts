@@ -352,14 +352,9 @@ test.describe('触り心地の門（docs/feel-bar.md）', () => {
         await page.getByTestId('page-slug-input').fill(`feel-${stamp}`);
         expectFeel(
             '作成する',
+            // 作るとそのまま本文（ブロック編集）が開く（#25）。「ブロックを編集」を押し直さない
             await press(page, page.getByRole('button', { name: '作成する' }), {
-                path: /\/admin\/pages\/\d+\/edit$/,
-                selector: '[data-testid=page-editor-link]',
-            }),
-        );
-        expectFeel(
-            'ブロックを編集',
-            await press(page, page.getByTestId('page-editor-link'), {
+                path: /\/admin\/pages\/\d+\/editor$/,
                 selector: '[data-testid=editor-empty-start]',
             }),
         );
@@ -553,7 +548,9 @@ test.describe('触り心地の門（docs/feel-bar.md）', () => {
         await page.getByTestId('page-title-input').fill(`チェック ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`check-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+        // 作ると本文（ブロック編集）が開く（#25）。ここで見るのはページ設定
+        await page.goto(page.url().replace(/\/editor$/, '/edit'));
         await expect(page.getByTestId('page-noindex-toggle')).toBeVisible();
         await expectTargets(page, 'ページ設定');
     });
@@ -600,9 +597,7 @@ for (const device of [
                 .getByTestId('page-slug-input')
                 .fill(`sp${device.width}-${stamp}`);
             await page.getByRole('button', { name: '作成する' }).click();
-            await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-            await page.getByTestId('page-editor-link').click();
-            await page.waitForURL(/\/editor$/);
+            await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
             await page.getByTestId('editor-empty-start').click();
             await expect(page.getByTestId('editor-save-state')).toContainText(
                 '保存済み',

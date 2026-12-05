@@ -173,7 +173,9 @@ test.describe('アクセシビリティ — 管理画面（認証済み）', () 
         await page.getByTestId('page-slug-input').fill(`a11y-page-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
 
-        await expect(page).toHaveURL(/\/admin\/pages\/\d+\/edit$/);
+        await expect(page).toHaveURL(/\/admin\/pages\/\d+\/editor$/);
+        // 作ると本文（ブロック編集）が開く（#25）。ここで見るのはページ設定
+        await page.goto(page.url().replace(/\/editor$/, '/edit'));
         await settleToast(page);
         await expectNoSeriousViolations(page);
     });

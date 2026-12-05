@@ -44,8 +44,7 @@ async function editor(page: Page): Promise<void> {
     await page.getByTestId('page-title-input').fill(`競合の確認 ${Date.now()}`);
     await page.getByTestId('page-slug-input').fill(`conflict-${Date.now()}`);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-    await page.getByTestId('page-editor-link').click();
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('editor-empty-start').click();
     await expect(page.getByTestId('editor-save-state')).toContainText(
         '保存済み',
@@ -136,7 +135,9 @@ test('#2 長い題名でもURL空で作れる', async ({ page }, info) => {
     expect(slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     await expect(page.getByTestId('page-slug-input')).toHaveValue('');
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+    // 作ると本文（ブロック編集）が開く（#25）。ここで見るのはページ設定
+    await page.goto(page.url().replace(/\/editor$/, '/edit'));
     await expect(page.getByTestId('page-slug-input')).toHaveValue(slug);
     await page.screenshot({ path: info.outputPath('long-title-created.png') });
 });

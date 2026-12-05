@@ -123,9 +123,7 @@ test.describe('UX 一周 15 周目の採点（スマホ）', () => {
         await page.getByTestId('page-title-input').fill(`帯 ${stamp}`);
         await page.getByTestId('page-slug-input').fill(`bar-${stamp}`);
         await page.getByRole('button', { name: '作成する' }).click();
-        await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-        await page.getByTestId('page-editor-link').click();
-        await page.waitForURL(/\/editor$/);
+        await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
         await expect(page.getByTestId('editor-empty-start')).toBeVisible();
 
         // 上の帯の高さ = 画面の外枠の上端から、最初の欄（階層）の上端まで

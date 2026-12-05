@@ -217,6 +217,23 @@ final class PageAdminTest extends TestCase
         $this->assertNull($page->published_version_id);
     }
 
+    /**
+     * 作ったらそのまま本文（ブロック編集）へ進む（WP 利用者の検証 2026-12-05 #25）。
+     *
+     * 以前はページ設定へ戻り、もう一度「ブロックを編集」を押さないと本文に入れなかった。
+     * URL を空にして作ったときも同じ行き先にする。
+     */
+    public function test_store_opens_the_block_editor_of_the_new_page(): void
+    {
+        $admin = $this->admin();
+
+        $response = $this->actingAs($admin)->post('/admin/pages', ['title' => '会社案内', 'slug' => 'company']);
+        $response->assertRedirect('/admin/pages/'.Page::query()->where('slug', 'company')->sole()->id.'/editor');
+
+        $response = $this->actingAs($admin)->post('/admin/pages', ['title' => 'Company Profile']);
+        $response->assertRedirect('/admin/pages/'.Page::query()->where('slug', 'company-profile')->sole()->id.'/editor');
+    }
+
     /** transport 専用キー（`_token` / `_method`）は Application Service へ混ぜない */
     public function test_store_strips_only_transport_keys(): void
     {

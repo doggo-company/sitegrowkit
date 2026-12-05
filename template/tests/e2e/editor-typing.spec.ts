@@ -17,8 +17,7 @@ async function freshEditor(page: Page, slug: string): Promise<void> {
     await page.getByTestId('page-title-input').fill(`打鍵 ${slug}`);
     await page.getByTestId('page-slug-input').fill(slug);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit/);
-    await page.goto(page.url().replace(/\/edit$/, '/editor'));
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('canvas-empty-start').click();
     await expect(page.getByTestId('editor-save-state')).toContainText(
         '保存済み',

@@ -67,7 +67,9 @@ const { isCurrentUrl } = useCurrentUrl();
                 <SidebarMenuButton
                     as-child
                     :is-active="item.method ? false : isCurrentUrl(item.href)"
-                    :tooltip="item.title"
+                    :tooltip="
+                        item.hint ? `${item.title}（${item.hint}）` : item.title
+                    "
                     :class="item.muted ? 'text-muted-foreground' : undefined"
                 >
                     <!--
@@ -81,6 +83,13 @@ const { isCurrentUrl } = useCurrentUrl();
                     >
                         <component :is="item.icon" />
                         <span>{{ item.title }}</span>
+                        <!-- WordPress での呼び名（「投稿」など・#25）。名前の横に小さく -->
+                        <span
+                            v-if="item.hint"
+                            class="rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                            data-testid="nav-hint"
+                            >{{ item.hint }}</span
+                        >
                         <!--
                             届かなかったものの数（WP 一周 10 周目 2026-09-04）。
                             **0 のときは出さない** — 鳴りっぱなしの印は、そのうち見られなくなる。

@@ -62,7 +62,9 @@ async function createPage(page: Page, slug: string): Promise<string> {
     await page.fill('#page-title', `編集テスト ${slug}`);
     await page.fill('#page-slug', slug);
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/admin/pages/*/edit');
+    // 作るとそのまま本文（ブロック編集）が開く（#25）。ここの試験はページ設定から始める
+    await page.waitForURL('**/admin/pages/*/editor');
+    await page.goto(page.url().replace(/\/editor$/, '/edit'));
 
     return page.url();
 }

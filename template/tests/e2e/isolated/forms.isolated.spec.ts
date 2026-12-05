@@ -262,8 +262,8 @@ test('ページ編集でフォームを選んで公開し、スマホから送�
     await page.fill('#page-title', 'ご相談ページ');
     await page.fill('#page-slug', slug);
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/admin/pages/*/edit');
-    await page.getByTestId('page-editor-link').click();
+    // 作るとそのまま本文（ブロック編集）が開く（#25）
+    await page.waitForURL('**/admin/pages/*/editor');
     await page.getByTestId('palette-section').click();
     await page.getByTestId('palette-form').click();
     await page.getByTestId('layer-form').click();

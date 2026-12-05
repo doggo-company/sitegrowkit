@@ -31,7 +31,10 @@ test.describe('ページの管理', () => {
         await page.getByTestId('page-slug-input').fill(slug.main);
         await page.getByRole('button', { name: '作成する' }).click();
 
-        await expect(page).toHaveURL(/\/admin\/pages\/\d+\/edit$/);
+        // 作るとそのまま本文（ブロック編集）が開く（WP 利用者の検証 2026-12-05 #25）
+        await expect(page).toHaveURL(/\/admin\/pages\/\d+\/editor$/);
+        await expect(page.getByTestId('editor-empty-start')).toBeVisible();
+        await page.goto(page.url().replace(/\/editor$/, '/edit'));
         await expect(page.getByTestId('page-status-badge')).toContainText(
             '下書き',
         );

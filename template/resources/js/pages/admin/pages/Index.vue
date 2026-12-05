@@ -6,35 +6,24 @@
  * 状態は色だけでなく必ず文字で示す。
  */
 import { Head, Link, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { pageListEmptyMessage, pageListRows } from '@/lib/page-list';
+import type { SampleAction, SamplePage } from '@/lib/page-list';
 import type { PageListItem, PagePublishState } from '@/types/page';
 import { useAdminCapability } from '@/composables/useAdminCapability';
 
-/**
+/*
  * 同梱の見本ページ（UX 一周 2026-09-27）。
  *
  * 公開前チェックが「見本のまま公開されています。消してください」と言う
  * `/` `/about` `/service` `/contact` はページではないので、**この一覧に出ず、
  * 直す場所が分からなかった。**直し方（サーバーが決める）ごと並べる。
+ *
+ * 以前は上の別枠に並べていたが、WordPress の人は一覧の中から目当てのページを探すので、
+ * 自分のページと同じ表に「見本」の印を付けて並べる（WP 利用者の検証 2026-12-05 #25）。
  */
-interface SampleAction {
-    kind: 'link' | 'view' | 'hide' | 'show';
-    label: string;
-    href?: string;
-    route?: string;
-}
-
-interface SamplePage {
-    key: string;
-    path: string;
-    title: string;
-    state: 'sample' | 'hidden';
-    stateLabel: string;
-    note: string;
-    actions: SampleAction[];
-}
 
 const canWrite = useAdminCapability('content.write');
 
@@ -99,6 +88,23 @@ const formatDate = (value: string | null): string =>
     value === null ? '—' : value.replace('T', ' ').slice(0, 16);
 
 const heading = () => (props.trashed ? 'ゴミ箱のページ' : 'ページ');
+
+const rows = computed(() =>
+    pageListRows(props.items, props.samples, props.trashed),
+);
+const emptyMessage = computed(() =>
+    pageListEmptyMessage(props.items, props.samples, props.trashed),
+);
+const sampleCount = computed(() =>
+    props.trashed ? 0 : (props.samples ?? []).length,
+);
+
+/** 見本の直し方のうち、押すと状態が変わるもの（非公開にする／戻す） */
+const isToggle = (action: SampleAction): boolean =>
+    action.kind === 'hide' || action.kind === 'show';
+
+const needsManager = (sample: SamplePage): boolean =>
+    !props.canManageSamples && sample.actions.some(isToggle);
 </script>
 
 <template>
@@ -131,109 +137,17 @@ const heading = () => (props.trashed ? 'ゴミ箱のページ' : 'ページ');
             </Button>
         </div>
 
-        <section
-            v-if="!trashed && (samples ?? []).length > 0"
+        <!-- 公開前チェックの「見本ページの直し方を見る」が `#sample-pages` へ連れて来る -->
+        <p
+            v-if="sampleCount > 0"
             id="sample-pages"
-            class="scroll-mt-20 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"
-            aria-labelledby="sample-pages-heading"
+            class="scroll-mt-20 text-sm text-muted-foreground"
             data-testid="sample-pages"
         >
-            <h2 id="sample-pages-heading" class="font-semibold">
-                同梱の見本ページ（{{ (samples ?? []).length }} 件）
-            </h2>
-            <p class="mt-1 text-sm text-muted-foreground">
-                SiteGrowKit
-                に最初から入っている見本です。ページとは別の作りなので、
-                ここから差し替えるか非公開にしてください。公開前チェックもここを指します。
-            </p>
-            <ul class="mt-3 divide-y rounded-lg border bg-background">
-                <li
-                    v-for="sample in samples"
-                    :id="`sample-${sample.key}`"
-                    :key="sample.key"
-                    class="flex scroll-mt-20 flex-col gap-2 px-4 py-3"
-                    :data-testid="`sample-page-${sample.key}`"
-                >
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="font-medium">{{ sample.title }}</span>
-                        <span class="font-mono text-xs text-muted-foreground">{{
-                            sample.path
-                        }}</span>
-                        <Badge
-                            :variant="
-                                sample.state === 'hidden'
-                                    ? 'outline'
-                                    : 'secondary'
-                            "
-                        >
-                            {{ sample.stateLabel }}
-                        </Badge>
-                    </div>
-                    <p class="text-sm text-muted-foreground">
-                        {{ sample.note }}
-                    </p>
-                    <div class="flex flex-wrap gap-2">
-                        <template
-                            v-for="action in sample.actions"
-                            :key="action.label"
-                        >
-                            <Button
-                                v-if="
-                                    (action.kind === 'hide' ||
-                                        action.kind === 'show') &&
-                                    canManageSamples
-                                "
-                                size="sm"
-                                :variant="
-                                    action.kind === 'hide'
-                                        ? 'destructive'
-                                        : 'default'
-                                "
-                                :disabled="sendingSample"
-                                :data-testid="`sample-${action.kind}-${sample.key}`"
-                                @click="toggleSample(action)"
-                            >
-                                {{ action.label }}
-                            </Button>
-                            <Button
-                                v-else-if="action.kind === 'link'"
-                                size="sm"
-                                variant="outline"
-                                as-child
-                            >
-                                <Link :href="action.href ?? '#'">{{
-                                    action.label
-                                }}</Link>
-                            </Button>
-                            <Button
-                                v-else-if="action.kind === 'view'"
-                                size="sm"
-                                variant="ghost"
-                                as-child
-                            >
-                                <a
-                                    :href="action.href"
-                                    target="_blank"
-                                    rel="noopener"
-                                    >{{ action.label }}</a
-                                >
-                            </Button>
-                        </template>
-                    </div>
-                    <p
-                        v-if="
-                            !canManageSamples &&
-                            sample.actions.some(
-                                (a) => a.kind === 'hide' || a.kind === 'show',
-                            )
-                        "
-                        class="text-xs text-muted-foreground"
-                    >
-                        非公開にする操作は、サイト設定を変更できる人だけが行えます。
-                    </p>
-                </li>
-            </ul>
-        </section>
+            最初から入っている見本のページ（{{ sampleCount }}
+            件）も、この一覧に「見本」の印を付けて並べています。見本は、同じ URL
+            のページを作って差し替えるか、非公開にできます。公開前チェックもここを指します。
+        </p>
 
         <div class="overflow-x-auto rounded-xl border">
             <table class="w-full text-sm">
@@ -258,83 +172,181 @@ const heading = () => (props.trashed ? 'ゴミ箱のページ' : 'ページ');
                     </tr>
                 </thead>
                 <tbody>
-                    <tr
-                        v-for="item in items"
-                        :key="item.id"
-                        class="border-b last:border-0 hover:bg-muted/50"
-                        :data-testid="`page-row-${item.slug}`"
-                    >
-                        <td class="px-4 py-3">
-                            <Link
-                                v-if="!trashed"
-                                :href="`/admin/pages/${item.id}/edit`"
-                                class="font-medium underline-offset-4 hover:underline"
-                                data-testid="page-title-link"
-                            >
-                                {{ item.title }}
-                            </Link>
-                            <span v-else class="font-medium">{{
-                                item.title
-                            }}</span>
-                        </td>
-                        <td
-                            class="px-4 py-3 font-mono text-xs break-all text-muted-foreground"
+                    <template v-for="row in rows" :key="row.key">
+                        <tr
+                            v-if="row.kind === 'page'"
+                            class="border-b last:border-0 hover:bg-muted/50"
+                            :data-testid="`page-row-${row.item.slug}`"
                         >
-                            /{{ item.slug }}
-                        </td>
-                        <td class="px-4 py-3">
-                            <Badge :variant="statusVariant(item.publishState)">
-                                {{ item.statusLabel }}
-                            </Badge>
-                            <!-- 予約は日時が本体。バッジだけでは「いつ」が分からない -->
-                            <span
-                                v-if="item.publishState === 'scheduled'"
-                                class="mt-1 block text-xs whitespace-nowrap text-muted-foreground"
-                                :data-testid="`page-scheduled-at-${item.slug}`"
-                            >
-                                {{ item.publishedAtLocal }} に公開
-                            </span>
-                        </td>
-                        <td class="px-4 py-3">
-                            <span class="text-xs text-muted-foreground">
-                                {{
-                                    item.managedBy === 'document'
-                                        ? '本文はブロックで管理'
-                                        : '本文はコードで管理'
-                                }}
-                            </span>
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                            {{ formatDate(item.updatedAt) }}
-                        </td>
-                        <td class="px-4 py-3 text-right whitespace-nowrap">
-                            <Button
-                                v-if="trashed && canWrite"
-                                variant="ghost"
-                                size="sm"
-                                :data-testid="`page-restore-${item.slug}`"
-                                @click="restore(item)"
-                            >
-                                復元する
-                            </Button>
-                            <Button v-else variant="ghost" size="sm" as-child>
-                                <Link :href="`/admin/pages/${item.id}/edit`"
-                                    >編集</Link
+                            <td class="px-4 py-3">
+                                <Link
+                                    v-if="!trashed"
+                                    :href="`/admin/pages/${row.item.id}/edit`"
+                                    class="font-medium underline-offset-4 hover:underline"
+                                    data-testid="page-title-link"
                                 >
-                            </Button>
-                        </td>
-                    </tr>
-                    <tr v-if="items.length === 0">
+                                    {{ row.item.title }}
+                                </Link>
+                                <span v-else class="font-medium">{{
+                                    row.item.title
+                                }}</span>
+                            </td>
+                            <td
+                                class="px-4 py-3 font-mono text-xs break-all text-muted-foreground"
+                            >
+                                /{{ row.item.slug }}
+                            </td>
+                            <td class="px-4 py-3">
+                                <Badge
+                                    :variant="
+                                        statusVariant(row.item.publishState)
+                                    "
+                                >
+                                    {{ row.item.statusLabel }}
+                                </Badge>
+                                <!-- 予約は日時が本体。バッジだけでは「いつ」が分からない -->
+                                <span
+                                    v-if="row.item.publishState === 'scheduled'"
+                                    class="mt-1 block text-xs whitespace-nowrap text-muted-foreground"
+                                    :data-testid="`page-scheduled-at-${row.item.slug}`"
+                                >
+                                    {{ row.item.publishedAtLocal }} に公開
+                                </span>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span class="text-xs text-muted-foreground">
+                                    {{
+                                        row.item.managedBy === 'document'
+                                            ? '本文はブロックで管理'
+                                            : '本文はコードで管理'
+                                    }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                {{ formatDate(row.item.updatedAt) }}
+                            </td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <Button
+                                    v-if="trashed && canWrite"
+                                    variant="ghost"
+                                    size="sm"
+                                    :data-testid="`page-restore-${row.item.slug}`"
+                                    @click="restore(row.item)"
+                                >
+                                    復元する
+                                </Button>
+                                <Button
+                                    v-else
+                                    variant="ghost"
+                                    size="sm"
+                                    as-child
+                                >
+                                    <Link
+                                        :href="`/admin/pages/${row.item.id}/edit`"
+                                        >編集</Link
+                                    >
+                                </Button>
+                            </td>
+                        </tr>
+                        <!--
+                            見本の行。公開前チェックが `#sample-<key>` へ連れて来るので id を持つ。
+                            直し方のボタンは、表の幅いっぱいに行の中へ並べる。
+                        -->
+                        <tr
+                            v-else
+                            :id="`sample-${row.sample.key}`"
+                            class="scroll-mt-20 border-b bg-amber-500/5 last:border-0"
+                            :data-testid="`sample-page-${row.sample.key}`"
+                        >
+                            <td colspan="6" class="px-4 py-3">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-medium">{{
+                                        row.sample.title
+                                    }}</span>
+                                    <Badge
+                                        variant="outline"
+                                        class="border-amber-600/50 text-amber-800 dark:text-amber-300"
+                                        >見本</Badge
+                                    >
+                                    <span
+                                        class="font-mono text-xs text-muted-foreground"
+                                        >{{ row.sample.path }}</span
+                                    >
+                                    <Badge
+                                        :variant="
+                                            row.sample.state === 'hidden'
+                                                ? 'outline'
+                                                : 'secondary'
+                                        "
+                                    >
+                                        {{ row.sample.stateLabel }}
+                                    </Badge>
+                                </div>
+                                <p class="mt-1 text-sm text-muted-foreground">
+                                    {{ row.sample.note }}
+                                </p>
+                                <div class="mt-2 flex flex-wrap gap-2">
+                                    <template
+                                        v-for="action in row.sample.actions"
+                                        :key="action.label"
+                                    >
+                                        <Button
+                                            v-if="
+                                                isToggle(action) &&
+                                                canManageSamples
+                                            "
+                                            size="sm"
+                                            :variant="
+                                                action.kind === 'hide'
+                                                    ? 'destructive'
+                                                    : 'default'
+                                            "
+                                            :disabled="sendingSample"
+                                            :data-testid="`sample-${action.kind}-${row.sample.key}`"
+                                            @click="toggleSample(action)"
+                                        >
+                                            {{ action.label }}
+                                        </Button>
+                                        <Button
+                                            v-else-if="action.kind === 'link'"
+                                            size="sm"
+                                            variant="outline"
+                                            as-child
+                                        >
+                                            <Link :href="action.href ?? '#'">{{
+                                                action.label
+                                            }}</Link>
+                                        </Button>
+                                        <Button
+                                            v-else-if="action.kind === 'view'"
+                                            size="sm"
+                                            variant="ghost"
+                                            as-child
+                                        >
+                                            <a
+                                                :href="action.href"
+                                                target="_blank"
+                                                rel="noopener"
+                                                >{{ action.label }}</a
+                                            >
+                                        </Button>
+                                    </template>
+                                </div>
+                                <p
+                                    v-if="needsManager(row.sample)"
+                                    class="mt-1 text-xs text-muted-foreground"
+                                >
+                                    非公開にする操作は、サイト設定を変更できる人だけが行えます。
+                                </p>
+                            </td>
+                        </tr>
+                    </template>
+                    <tr v-if="emptyMessage !== null">
                         <td
                             colspan="6"
                             class="px-4 py-8 text-center text-muted-foreground"
                         >
-                            <template v-if="trashed">
-                                ゴミ箱は空です。
-                            </template>
-                            <template v-else>
-                                ページがまだありません。「新規作成」からページを追加してください。
-                            </template>
+                            {{ emptyMessage }}
                         </td>
                     </tr>
                 </tbody>

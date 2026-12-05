@@ -45,8 +45,7 @@ async function editor(page: Page): Promise<void> {
     await page.getByTestId('page-title-input').fill(`競合の確認 ${Date.now()}`);
     await page.getByTestId('page-slug-input').fill(`conflict-${Date.now()}`);
     await page.getByRole('button', { name: '作成する' }).click();
-    await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
-    await page.getByTestId('page-editor-link').click();
+    await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
     await page.getByTestId('editor-empty-start').click();
     await expect(page.getByTestId('editor-save-state')).toContainText(
         '保存済み',

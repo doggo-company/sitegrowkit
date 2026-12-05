@@ -35,7 +35,9 @@ for (const device of [
                 },
             );
             await page.getByRole('button', { name: '作成する' }).click();
-            await page.waitForURL(/\/admin\/pages\/\d+\/edit$/);
+            await page.waitForURL(/\/admin\/pages\/\d+\/editor$/);
+            // 作ると本文（ブロック編集）が開く（#25）。ここで見るのはページ設定
+            await page.goto(page.url().replace(/\/editor$/, '/edit'));
             await expect(page.getByTestId('page-slug-input')).toHaveValue(
                 /^yaki-agari-jikan(-\d+)?$/,
             );
