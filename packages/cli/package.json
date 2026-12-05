@@ -1,6 +1,6 @@
 {
   "name": "agent-cms-kit",
-  "version": "0.9.4-rc33",
+  "version": "0.9.4-rc34",
   "description": "SiteGrowKit — AI エージェント前提の Web 制作スターターキット（CLI + プロジェクトテンプレート）",
   "type": "module",
   "license": "GPL-3.0-or-later",
