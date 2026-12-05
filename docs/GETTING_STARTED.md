@@ -28,7 +28,7 @@ npm install -g ./agent-cms-kit-<version>.tgz
 agentcms --version
 ```
 
-> ファイル名の `v` の有無に注意してください。**zip とフォルダには `v` が付き**（`agent-cms-kit-v0.9.4-rc33`）、**`.tgz` には付きません**（`agent-cms-kit-0.9.4-rc33.tgz`）。
+> ファイル名の `v` の有無に注意してください。**zip とフォルダには `v` が付き**（`agent-cms-kit-v0.9.4-rc34`）、**`.tgz` には付きません**（`agent-cms-kit-0.9.4-rc34.tgz`）。
 
 ## 3. 環境診断
 
