@@ -199,7 +199,7 @@ function formatSize(bytes: number): string {
                     @change="onFileChange"
                 />
                 <p class="text-xs text-muted-foreground">
-                    画像（jpg / png / gif / webp / avif / svg、最大 10MB）と
+                    画像（jpg / png / gif / webp / avif / svg、最大 20MB）と
                     PDF・テキスト・CSV・Word・Excel・PowerPoint（最大 20MB）
                 </p>
                 <InputError :message="pageErrors.file" />
