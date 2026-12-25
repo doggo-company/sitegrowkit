@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AgentCms\Core\StaticPublish;
+
+/**
+ * 1 ファイルを、**途中の姿を見せずに**置く。
+ *
+ * 仮の名前へ書く → 読み戻して照合する → 名前を置き換える。
+ * だから本来の名前で在るファイルは、いつ切れても必ず完全である。
+ */
+final class VerifiedUpload
+{
+    public const PARTIAL_SUFFIX = '.sgk-part';
+
+    /** @return bool 送ったら true。同じ中身が既に在れば false */
+    public static function put(RemoteFiles $remote, string $path, string $bytes): bool
+    {
+        $current = $remote->read($path);
+
+        if ($current !== null && hash_equals(hash('sha256', $bytes), hash('sha256', $current))) {
+            return false;
+        }
+
+        $partial = $path.self::PARTIAL_SUFFIX;
+        $remote->write($partial, $bytes);
+
+        if (hash('sha256', $remote->read($partial) ?? '') !== hash('sha256', $bytes)) {
+            throw new PublishFailed("送った中身が一致しません: {$path}");
+        }
+
+        $remote->replace($partial, $path);
+
+        return true;
+    }
+}
