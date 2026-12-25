@@ -33,7 +33,7 @@ final readonly class StaticPackage
             self::put($dir.'/files/'.StaticPath::assertSafe($path), $bytes);
             $rows[] = [
                 'path' => $path,
-                'kind' => str_starts_with($path, 'assets/') ? 'asset' : 'page',
+                'kind' => self::kindOf($path),
                 'size' => strlen($bytes),
                 'sha256' => hash('sha256', $bytes),
             ];
@@ -74,7 +74,7 @@ final readonly class StaticPackage
 
             $rows[] = [
                 'path' => $path,
-                'kind' => str_starts_with($path, 'assets/') ? 'asset' : 'page',
+                'kind' => self::kindOf($path),
                 'size' => (int) filesize($full),
                 'sha256' => $actual,
             ];
@@ -115,6 +115,16 @@ final readonly class StaticPackage
         sort($lines, SORT_STRING);
 
         return substr(hash('sha256', implode("\n", $lines)), 0, 16);
+    }
+
+    /** @return 'config'|'asset'|'page' */
+    public static function kindOf(string $path): string
+    {
+        return match (true) {
+            basename($path) === '.htaccess' => 'config',
+            str_starts_with($path, 'assets/') => 'asset',
+            default => 'page',
+        };
     }
 
     private static function put(string $file, string $bytes): void

@@ -83,6 +83,66 @@ final class StaticPublishTest extends TestCase
         $this->assertSame($expected, $names);
     }
 
+    /** 置き換えの直前に HTML を受け取った訪問者が、後から画像を取りに来る */
+    public function test_the_previous_images_stay_for_one_generation_in_both_modes(): void
+    {
+        $third = $this->package('third');
+
+        foreach (['switch' => 'current', 'in-place' => 'public_html'] as $mode => $public) {
+            $remote = new LocalRemote("{$this->dir}/{$mode}");
+            $publish = fn (StaticPackage $p) => $mode === 'switch'
+                ? (new SwitchedReleasePublisher($remote))->publish($p)
+                : (new InPlacePublisher($remote, 'public_html'))->publish($p);
+            $has = fn (StaticPackage $p): bool => is_file("{$this->dir}/{$mode}/{$public}/".$this->image($p));
+
+            $publish($this->old);
+            $publish($this->new);
+            $this->assertSame([true, true], [$has($this->old), $has($this->new)], $mode);
+            $publish($this->new); // 同じ版の送り直しでは減らない
+            $this->assertTrue($has($this->old), $mode);
+            $publish($third);
+            $this->assertSame([false, true, true], [$has($this->old), $has($this->new), $has($third)], $mode);
+
+            $publish($this->new); // 前の版へ戻す
+            $this->assertSame('new', $this->state("{$this->dir}/{$mode}/{$public}"));
+            $this->assertTrue($has($third), $mode);
+        }
+    }
+
+    public function test_in_place_keeps_the_images_of_a_version_that_was_cut_while_visible(): void
+    {
+        $root = $this->dir.'/site';
+        (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($this->old);
+        $probe = new LocalRemote($this->dir.'/probe');
+        (new InPlacePublisher($probe, 'public_html'))->publish($this->old);
+        $from = $probe->operations;
+        (new InPlacePublisher($probe, 'public_html'))->publish($this->new);
+        $first = array_search('replace public_html/campaign/index.html', array_slice($probe->log, $from), true);
+        $this->assertIsInt($first);
+
+        try {
+            (new InPlacePublisher(new LocalRemote($root, $first + 1, 'after'), 'public_html'))->publish($this->new);
+            $this->fail('切れていない');
+        } catch (PublishFailed) {
+        }
+        $this->assertStringContainsString('new', (string) file_get_contents($root.'/public_html/campaign/index.html'));
+        (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($this->package('third'));
+
+        $this->assertFileExists($root.'/public_html/'.$this->image($this->new));
+    }
+
+    public function test_switch_removes_nothing_from_the_images_when_a_list_is_unreadable(): void
+    {
+        $remote = new LocalRemote($this->dir.'/site');
+        $publisher = new SwitchedReleasePublisher($remote);
+        $publisher->publish($this->old);
+        $publisher->publish($this->new);
+        file_put_contents($this->dir."/site/.sitegrowkit-static/releases/{$this->new->version}.json", '{');
+        $publisher->publish($this->package('third'));
+
+        $this->assertFileExists($this->dir.'/site/'.$this->image($this->old));
+    }
+
     public function test_corrupted_upload_is_not_published(): void
     {
         foreach (['switch' => 'current', 'in-place' => 'public_html'] as $mode => $public) {
@@ -122,12 +182,23 @@ final class StaticPublishTest extends TestCase
         $third = $this->package('third');
         (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($third);
 
-        $files = array_map(fn (\SplFileInfo $f): string => str_replace($root.'/public_html/', '', $f->getPathname()), (new Filesystem)->allFiles($root.'/public_html'));
-        $left = array_values(array_filter($files, static fn (string $f): bool => ! str_ends_with($f, '.sgk-part')));
-        sort($left);
-        $expected = [...array_column($third->files, 'path'), 'keep.html'];
+        $left = static function () use ($root): array {
+            $files = array_map(fn (\SplFileInfo $f): string => str_replace($root.'/public_html/', '', $f->getPathname()), (new Filesystem)->allFiles($root.'/public_html'));
+            $files = array_values(array_filter($files, static fn (string $f): bool => ! str_ends_with($f, '.sgk-part')));
+            sort($files);
+
+            return $files;
+        };
+        // 公開し終えた版（old）の画像だけが 1 世代残る。途中で切れた版（new）の画像は残らない
+        $expected = [...array_column($third->files, 'path'), $this->image($this->old), 'keep.html'];
         sort($expected);
-        $this->assertSame($expected, $left);
+        $this->assertSame($expected, $left());
+
+        $fourth = $this->package('fourth');
+        (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($fourth);
+        $expected = [...array_column($fourth->files, 'path'), $this->image($third), 'keep.html'];
+        sort($expected);
+        $this->assertSame($expected, $left());
     }
 
     public function test_in_place_refuses_to_overwrite_files_it_did_not_place(): void
@@ -196,6 +267,11 @@ final class StaticPublishTest extends TestCase
         }
 
         return $seen;
+    }
+
+    private function image(StaticPackage $package): string
+    {
+        return array_values(array_filter(array_column($package->files, 'path'), static fn (string $p): bool => str_ends_with($p, '.png')))[0];
     }
 
     /** 公開側から見て全ページが開くことを確かめ、新旧どちらかを返す */

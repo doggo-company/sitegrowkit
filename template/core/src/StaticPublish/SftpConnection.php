@@ -16,8 +16,14 @@ final readonly class SftpConnection
         /** `ssh-keygen -lf` が出す `SHA256:…`。違えばつながない */
         public string $hostFingerprint,
         public string $root,
+        /** 鍵ファイルの代わりに使う ssh-agent の socket。空なら鍵ファイル */
+        public string $agentSocket = '',
     ) {
-        foreach (['host' => $host, 'user' => $user, 'key_path' => $keyPath, 'host_fingerprint' => $hostFingerprint, 'root' => $root] as $name => $value) {
+        if ($agentSocket !== '' && $keyPath !== '') {
+            throw new PublishFailed('SFTP の鍵は、鍵ファイルか ssh-agent のどちらか1つだけ設定してください');
+        }
+
+        foreach (['host' => $host, 'user' => $user, 'key_path' => $agentSocket !== '' ? $agentSocket : $keyPath, 'host_fingerprint' => $hostFingerprint, 'root' => $root] as $name => $value) {
             if ($value === '') {
                 throw new PublishFailed("SFTP の設定 {$name} が空です（AGENTCMS_STATIC_SFTP_*）");
             }

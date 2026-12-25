@@ -133,7 +133,7 @@ final class ReferenceRewriter
         }
 
         if (self::isAsset($path) && $this->locate($path) !== null) {
-            return $this->asset($path, $base).self::fragment($value);
+            return $this->input->basePath.$this->asset($path, $base).self::fragment($value);
         }
 
         $page = $path === '/' ? '/' : rtrim($path, '/');
@@ -141,7 +141,7 @@ final class ReferenceRewriter
             $this->missingPages[$page] = true;
         }
 
-        return $value;
+        return $this->underBase($value);
     }
 
     private function reference(string $value, string $base): string
@@ -149,7 +149,13 @@ final class ReferenceRewriter
         $path = $this->localPath($value, $base);
 
         // canonical のような、ファイルではない参照はそのまま
-        return $path === null || ! self::isAsset($path) ? $value : $this->asset($path, $base).self::fragment($value);
+        return $path === null || ! self::isAsset($path) ? $this->underBase($value) : $this->input->basePath.$this->asset($path, $base).self::fragment($value);
+    }
+
+    /** ルート起点の参照を、公開先のサブフォルダの下へ移す */
+    private function underBase(string $value): string
+    {
+        return str_starts_with($value, '/') && ! str_starts_with($value, '//') ? $this->input->basePath.$value : $value;
     }
 
     private function cssReferences(string $css, string $base): string
@@ -253,17 +259,27 @@ final class ReferenceRewriter
     /** 親機の住所を公開先の住所へ直す（本文に絶対 URL で書かれたリンク・JSON-LD の中も） */
     private function replaceInternalOrigins(string $text): string
     {
-        foreach ($this->input->internalOrigins as $origin) {
-            foreach ([[$origin, $this->input->publicUrl], [str_replace('/', '\/', $origin), str_replace('/', '\/', $this->input->publicUrl)]] as [$from, $to]) {
-                $text = self::replace(
-                    '#'.preg_quote($from, '#').'(?![:.\-]?[A-Za-z0-9])#i',
-                    static fn (): string => $to,
-                    $text,
-                );
-            }
+        if ($this->input->internalOrigins === []) {
+            return $text;
         }
 
-        return $text;
+        // 1 回で全部を置き換える。順に置き換えると、直した後の住所がもう一度当たってサブフォルダが重なる
+        $escape = static fn (string $s): string => str_replace('/', '\/', $s);
+        $pattern = fn (callable $form): string => implode('|', array_map(function (string $origin) use ($form): string {
+            // 公開先の住所で、もうサブフォルダが付いている物は触らない（親機の同じ名前のページは直す）
+            $done = $this->input->basePath !== '' && $origin.$this->input->basePath === $this->input->publicUrl
+                ? '(?!'.preg_quote($form($this->input->basePath), '#').'(?![A-Za-z0-9_\-.]))' : '';
+
+            return preg_quote($form($origin), '#').'(?![:.\-]?[A-Za-z0-9])'.$done;
+        }, $this->input->internalOrigins));
+        $escaped = $pattern($escape);
+        $plain = $pattern(static fn (string $s): string => $s);
+
+        return self::replace(
+            "#({$escaped})|(?:{$plain})#i",
+            fn (array $m): string => ($m[1] ?? '') !== '' ? $escape($this->input->publicUrl) : $this->input->publicUrl,
+            $text,
+        );
     }
 
     private static function isAsset(string $path): bool

@@ -22,10 +22,13 @@ final readonly class StaticExportInput
     private function __construct(
         public string $dir,
         public string $publicUrl,
+        /** サブフォルダに置くときの `/school` の部分。ドメインの直下なら空 */
+        public string $basePath,
         public string $renderedAt,
         public array $internalOrigins,
         public array $assetRoots,
         public array $pages,
+        public string $server,
     ) {}
 
     public static function read(string $dir): self
@@ -39,9 +42,13 @@ final readonly class StaticExportInput
 
         $publicUrl = self::string($data, 'publicUrl');
 
-        // パス付きの公開先（https://example.com/school）は扱わない。参照がルート起点のため
-        if (preg_match('#\Ahttps?://[A-Za-z0-9.\-]+(:\d+)?\z#', $publicUrl) !== 1) {
-            throw new StaticExportFailed('publicUrl は https://example.com の形（末尾の / やパスなし）で指定してください');
+        if (preg_match('#\Ahttps?://[A-Za-z0-9.\-]+(?::\d+)?(/.+)?\z#', $publicUrl, $url) !== 1 || (isset($url[1]) && ! StaticPath::isSafe(substr($url[1], 1)))) {
+            throw new StaticExportFailed('publicUrl は https://example.com か https://example.com/school の形（末尾の / なし）で指定してください');
+        }
+
+        $server = $data['server'] ?? '';
+        if (! is_string($server) || ! in_array($server, ['', ServerRules::XSERVER], true)) {
+            throw new StaticExportFailed('server は空か '.ServerRules::XSERVER.' を指定してください');
         }
 
         $origins = [];
@@ -80,7 +87,7 @@ final readonly class StaticExportInput
             throw new StaticExportFailed('書き出すページがありません');
         }
 
-        return new self($dir, $publicUrl, self::string($data, 'renderedAt'), $origins, $roots, array_values($pages));
+        return new self($dir, $publicUrl, $url[1] ?? '', self::string($data, 'renderedAt'), $origins, $roots, array_values($pages), $server);
     }
 
     /** @param array<mixed> $data */

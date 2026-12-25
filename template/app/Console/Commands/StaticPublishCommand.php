@@ -76,7 +76,7 @@ final class StaticPublishCommand extends Command
     private function connection(): SftpConnection
     {
         $keyPath = (string) config('agentcms.static.sftp.key_path');
-        $real = realpath($keyPath);
+        $real = $keyPath === '' ? false : realpath($keyPath); // 空の realpath は今いるフォルダになる
 
         // サイトのフォルダに置いた鍵は、commit や配布物に入り得る
         if ($real !== false && str_starts_with($real, (string) realpath(base_path()).DIRECTORY_SEPARATOR)) {
@@ -91,6 +91,7 @@ final class StaticPublishCommand extends Command
             keyPassphrase: (string) config('agentcms.static.sftp.key_passphrase'),
             hostFingerprint: (string) config('agentcms.static.sftp.host_fingerprint'),
             root: (string) config('agentcms.static.sftp.root'),
+            agentSocket: (string) config('agentcms.static.sftp.agent_socket'),
         );
     }
 }

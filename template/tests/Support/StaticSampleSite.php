@@ -8,6 +8,7 @@ use AgentCms\Core\Application\OperationContext;
 use AgentCms\Core\Application\Pages\CreatePage;
 use AgentCms\Core\Application\Pages\PatchPageDocument;
 use AgentCms\Core\Application\Pages\PublishPage;
+use AgentCms\Core\Application\Pages\UpdatePageMetadata;
 use AgentCms\Core\Application\Result;
 use AgentCms\Core\Application\Settings\UpdateSettings;
 use AgentCms\Core\Pages\Page;
@@ -52,6 +53,8 @@ final class StaticSampleSite
         $title = self::PAGES[$slug] ?? $slug;
         $result = $this->ok(app(CreatePage::class)->execute(['title' => $title, 'slug' => $slug], $this->context));
         $page = Page::query()->where('slug', $slug)->firstOrFail();
+        // 実在のサーバーでも試すので、見本を検索に出さない
+        $this->ok(app(UpdatePageMetadata::class)->execute($page->id, ['seo' => ['noindex' => true]], $this->context));
         $root = (string) $page->draftVersion?->document['root']['id'];
 
         $section = $this->insert($page, $root, ['type' => 'section', 'children' => []]);

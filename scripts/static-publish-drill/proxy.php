@@ -3,13 +3,16 @@
 /**
  * 合図のファイルに従って、**本物の TCP 接続を途中で切る**中継。
  *
- *   php proxy.php <待つポート> <中継先のポート> <合図のファイル>
+ *   php proxy.php <待つポート> <中継先のポート> <合図のファイル> [中継先のホスト]
+ *
+ * 閉じるたびに、通した量を `<合図のファイル>.total` に「上り 下り」で書く。
  *
  * 合図: `up N` = クライアントから N byte 通したら切る / `down 0` = 次の返事を渡さずに切る
  */
 [, $listen, $target, $control] = $argv;
+$host = $argv[4] ?? '127.0.0.1';
 $server = stream_socket_server("tcp://127.0.0.1:{$listen}") ?: exit(1);
-/** @var array<int, array{client: resource, upstream: resource, passed: int}> $pairs */
+/** @var array<int, array{client: resource, upstream: resource, passed: int, up: int, down: int}> $pairs */
 $pairs = [];
 
 while (true) {
@@ -24,9 +27,9 @@ while (true) {
 
     if (in_array($server, $read, true)) {
         $client = stream_socket_accept($server);
-        $upstream = stream_socket_client("tcp://127.0.0.1:{$target}");
+        $upstream = @stream_socket_client("tcp://{$host}:{$target}");
         if ($client && $upstream) {
-            $pairs[] = ['client' => $client, 'upstream' => $upstream, 'passed' => 0];
+            $pairs[] = ['client' => $client, 'upstream' => $upstream, 'passed' => 0, 'up' => 0, 'down' => 0];
         }
     }
 
@@ -50,6 +53,8 @@ while (true) {
                 }
             }
 
+            $pairs[$i][$way] += strlen((string) $data);
+
             for ($sent = 0; $sent < strlen((string) $data); $sent += $n) {
                 $n = @fwrite($pair[$to], substr($data, $sent));
                 if (! $n) {
@@ -59,6 +64,7 @@ while (true) {
             }
 
             if ($cut) {
+                file_put_contents($control.'.total', $pairs[$i]['up'].' '.$pairs[$i]['down']);
                 fclose($pair['client']);
                 fclose($pair['upstream']);
                 unset($pairs[$i]);

@@ -21,7 +21,8 @@ final class StaticExportCommand extends Command
 {
     protected $signature = 'agentcms:static-export
         {--page=* : 書き出す固定ページの slug（例: --page=price）。複数可}
-        {--public-url= : 公開先の住所（例: https://example.com）。省略時は AGENTCMS_STATIC_PUBLIC_URL}
+        {--public-url= : 公開先の住所（例: https://example.com・サブフォルダなら https://example.com/school）。省略時は AGENTCMS_STATIC_PUBLIC_URL}
+        {--server= : 公開先に合わせた .htaccess を足す（xserver だけ）。省略時は AGENTCMS_STATIC_SERVER}
         {--out= : 書き出し先。この下に版の名前のフォルダを作る}';
 
     protected $description = 'Export published pages as static files with a manifest (no upload)';
@@ -41,7 +42,7 @@ final class StaticExportCommand extends Command
         }
 
         try {
-            $collector->collect($slugs, $publicUrl, $work.'/input');
+            $collector->collect($slugs, $publicUrl, $work.'/input', $this->text('server') ?? (string) config('agentcms.static.server'));
             $package = $exporter->export($work.'/input', $work.'/output');
             $contents = $package->contents();
             $leaks = [

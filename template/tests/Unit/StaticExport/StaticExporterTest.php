@@ -82,6 +82,53 @@ final class StaticExporterTest extends TestCase
         $this->assertNotSame($a->version, $c->version);
     }
 
+    public function test_a_subfolder_is_added_once_to_every_reference(): void
+    {
+        $package = $this->export(<<<'HTML'
+            <html><head><link rel="canonical" href="https://example.com/price"><link rel="stylesheet" href="/build/app.css">
+            <meta property="og:image" content="http://cms.test:8180/storage/media/x.png">
+            <script type="application/ld+json">{"url":"http:\/\/cms.test:8180\/price"}</script></head>
+            <body><img src="/img/a.png" srcset="/img/a.png 1x"><a href="/guide">案内</a><a href="https://example.com/school/price">料金</a>
+            <a href="//other.example/x">他</a><a href="http://cms.test:8180/school">同じ名前のページ</a></body></html>
+            HTML, publicUrl: 'https://example.com/school', origins: ['http://example.com', 'https://example.com', 'http://cms.test:8180']);
+        $files = $package->contents();
+        $all = implode('', $files);
+
+        $this->assertStringContainsString('href="https://example.com/school/price">料金', $files['price/index.html']);
+        $this->assertStringContainsString('rel="canonical" href="https://example.com/school/price"', $files['price/index.html']);
+        $this->assertStringContainsString('"url":"https:\/\/example.com\/school\/price"', $files['price/index.html']);
+        $this->assertStringContainsString('href="/school/guide"', $files['price/index.html']);
+        $this->assertStringContainsString('href="//other.example/x"', $files['price/index.html']);
+        $this->assertMatchesRegularExpression('#content="https://example\.com/school/assets/[0-9a-f]{32}\.png"#', $files['price/index.html']);
+        // 親機の /school というページは、サブフォルダの下の /school になる
+        $this->assertStringContainsString('href="https://example.com/school/school">同じ', $files['price/index.html']);
+        $this->assertStringNotContainsString('cms.test', $all);
+        $this->assertSame(1, substr_count($all, 'school/school'));
+        // 画像・CSS（CSS の中の参照も）は全部サブフォルダの下で、実物がある
+        $this->assertSame(0, preg_match('#(?<!/school)/assets/#', $all));
+        preg_match_all('#/school/(assets/[0-9a-f]{32}\.\w+)#', $all, $refs);
+        $this->assertGreaterThanOrEqual(5, count($refs[1]));
+        $this->assertSame([], array_diff($refs[1], array_keys($files)));
+    }
+
+    public function test_xserver_rules_are_added_only_when_chosen_and_never_at_the_top(): void
+    {
+        $html = '<img src="/img/a.png">';
+        $plain = $this->export($html);
+        $chosen = $this->export($html, 'xserver', server: 'xserver');
+
+        $this->assertSame([], preg_grep('/htaccess/', array_column($plain->files, 'path')) ?: []);
+        $this->assertSame(
+            ['assets/.htaccess' => 'config', 'price/.htaccess' => 'config'],
+            array_column(array_filter($chosen->files, static fn (array $f): bool => $f['kind'] === 'config'), 'kind', 'path'),
+        );
+        $this->assertStringContainsString('"no-cache"', $chosen->bytes('price/.htaccess'));
+        $this->assertStringContainsString('immutable', $chosen->bytes('assets/.htaccess'));
+
+        $this->expectException(StaticExportFailed::class);
+        $this->export($html, 'typo', server: 'xsrever');
+    }
+
     /** @return array<string, array{string, string}> */
     public static function refused(): array
     {
@@ -136,14 +183,16 @@ final class StaticExporterTest extends TestCase
         $this->assertSame(['下書き: p.html'], LeakScan::needles(['p.html' => '<td>298,000円</td><td>98,000円</td>'], $needles));
     }
 
-    private function export(string $html, string $out = 'out', string $at = '2026-01-01T00:00:00+09:00'): StaticPackage
+    /** @param list<string> $origins */
+    private function export(string $html, string $out = 'out', string $at = '2026-01-01T00:00:00+09:00', string $publicUrl = 'https://example.com', array $origins = ['http://cms.test:8180'], string $server = ''): StaticPackage
     {
         $this->file('input/pages/0.html', $html);
         $this->file('input/input.json', (string) json_encode([
             'format' => 'sitegrowkit.static-input/1',
-            'publicUrl' => 'https://example.com',
+            'publicUrl' => $publicUrl,
             'renderedAt' => $at,
-            'internalOrigins' => ['http://cms.test:8180'],
+            'internalOrigins' => $origins,
+            'server' => $server,
             'assetRoots' => [
                 ['urlPrefix' => '/', 'dir' => $this->dir.'/public'],
                 ['urlPrefix' => '/storage/', 'dir' => $this->dir.'/storage'],

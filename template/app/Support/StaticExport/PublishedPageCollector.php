@@ -22,9 +22,11 @@ final class PublishedPageCollector
     public function __construct(private readonly Kernel $kernel) {}
 
     /** @param list<string> $slugs */
-    public function collect(array $slugs, string $publicUrl, string $dir): void
+    public function collect(array $slugs, string $publicUrl, string $dir, string $server = ''): void
     {
         $pages = [];
+        // CMS はドメインの直下で描く。サブフォルダへは書き出しの側で移す
+        $origin = preg_match('#\Ahttps?://[^/\s]+#', $publicUrl, $m) === 1 ? $m[0] : $publicUrl;
 
         foreach (array_values(array_unique($slugs)) as $i => $slug) {
             // 固定ページだけ。/login のような 200 を返す別の画面を書き出さない
@@ -33,7 +35,7 @@ final class PublishedPageCollector
             }
 
             $source = "pages/{$i}.html";
-            $this->put("{$dir}/{$source}", $this->render($publicUrl.'/'.$slug, $slug));
+            $this->put("{$dir}/{$source}", $this->render($origin.'/'.$slug, $slug));
             $pages[] = ['path' => '/'.$slug, 'source' => $source];
         }
 
@@ -41,12 +43,13 @@ final class PublishedPageCollector
             'format' => StaticExportInput::FORMAT,
             'publicUrl' => $publicUrl,
             'renderedAt' => now()->toIso8601String(),
-            'internalOrigins' => $this->internalOrigins($publicUrl),
+            'internalOrigins' => $this->internalOrigins($publicUrl, $origin),
             'assetRoots' => [
                 ['urlPrefix' => '/storage/', 'dir' => Storage::disk('public')->path('')],
                 ['urlPrefix' => '/', 'dir' => public_path()],
             ],
             'pages' => $pages,
+            ...($server === '' ? [] : ['server' => $server]),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
@@ -71,10 +74,14 @@ final class PublishedPageCollector
     }
 
     /** @return list<string> */
-    private function internalOrigins(string $publicUrl): array
+    private function internalOrigins(string $publicUrl, string $origin): array
     {
         // 本番は https を強制するので、公開先が http でも https の URL で描かれる
-        $origins = [str_starts_with($publicUrl, 'https:') ? 'http'.substr($publicUrl, 5) : 'https'.substr($publicUrl, 4)];
+        $origins = [str_starts_with($origin, 'https:') ? 'http'.substr($origin, 5) : 'https'.substr($origin, 4)];
+
+        if ($origin !== $publicUrl) {
+            $origins[] = $origin;
+        }
 
         foreach ([config('app.url'), config('app.asset_url'), config('filesystems.disks.public.url')] as $url) {
             if (is_string($url) && preg_match('#\Ahttps?://[^/\s]+#', $url, $m) === 1 && $m[0] !== $publicUrl) {

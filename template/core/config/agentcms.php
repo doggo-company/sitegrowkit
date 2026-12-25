@@ -143,6 +143,8 @@ return [
      */
     'static' => [
         'public_url' => (string) env('AGENTCMS_STATIC_PUBLIC_URL', ''),
+        // 空 = 何も足さない / xserver = 新旧が混ざって見えないよう、応答のため方を決める .htaccess を足す
+        'server' => (string) env('AGENTCMS_STATIC_SERVER', ''),
         // switch = 版のフォルダごと切り替え / in-place = 画像→HTML→削除の順送り
         'mode' => (string) env('AGENTCMS_STATIC_MODE', 'switch'),
         'sftp' => [
@@ -151,6 +153,8 @@ return [
             'user' => (string) env('AGENTCMS_STATIC_SFTP_USER', ''),
             'key_path' => (string) env('AGENTCMS_STATIC_SFTP_KEY_PATH', ''),
             'key_passphrase' => (string) env('AGENTCMS_STATIC_SFTP_KEY_PASSPHRASE', ''),
+            // 鍵ファイルの代わりに ssh-agent を使うときの socket の場所（ふつうは $SSH_AUTH_SOCK の値）
+            'agent_socket' => (string) env('AGENTCMS_STATIC_SFTP_AGENT_SOCKET', ''),
             // `ssh-keygen -lf` が出す SHA256:… 。違う相手にはつながない
             'host_fingerprint' => (string) env('AGENTCMS_STATIC_SFTP_HOST_FINGERPRINT', ''),
             'root' => (string) env('AGENTCMS_STATIC_SFTP_ROOT', ''),

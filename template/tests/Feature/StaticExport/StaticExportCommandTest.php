@@ -73,6 +73,24 @@ final class StaticExportCommandTest extends TestCase
         $this->assertSame($before, DB::table('sessions')->count());
     }
 
+    public function test_it_exports_for_a_subfolder_with_server_rules(): void
+    {
+        $site = new StaticSampleSite;
+        $site->create('price', '298,000円');
+        $site->publish('price');
+
+        $this->assertSame(0, Artisan::call('agentcms:static-export', [
+            '--page' => ['price'], '--public-url' => 'https://example.com/school', '--server' => 'xserver', '--out' => $this->out,
+        ]), Artisan::output());
+        $package = StaticPackage::open((glob($this->out.'/*') ?: [''])[0]);
+        $html = $package->bytes('price/index.html');
+
+        $this->assertContains('price/.htaccess', array_column($package->files, 'path'));
+        $this->assertStringContainsString('https://example.com/school/price', $html);
+        $this->assertSame(0, preg_match('#(?<!/school)/assets/[0-9a-f]{32}#', $html));
+        $this->assertSame(0, preg_match('#https?://example\.com(?!/school)#', $html));
+    }
+
     public function test_unpublished_and_unknown_pages_are_refused(): void
     {
         $site = new StaticSampleSite;
@@ -128,6 +146,10 @@ final class StaticExportCommandTest extends TestCase
         config()->set('agentcms.static.sftp.key_path', base_path('composer.json'));
         $this->assertSame(1, Artisan::call('agentcms:static-publish', ['dir' => $dir]));
         $this->assertStringContainsString('フォルダの外', Artisan::output());
+
+        config()->set('agentcms.static.sftp', [...config('agentcms.static.sftp'), 'key_path' => $this->out.'/key', 'agent_socket' => $this->out.'/agent.sock']);
+        $this->assertSame(1, Artisan::call('agentcms:static-publish', ['dir' => $dir]));
+        $this->assertStringContainsString('どちらか1つ', Artisan::output());
     }
 
     public function test_the_key_file_contents_are_searched_for(): void

@@ -29,6 +29,7 @@ final class StaticExporter
         }
 
         $files += $rewriter->assets();
+        $files += ServerRules::for($input->server, array_keys($files));
         $leaks = LeakScan::patterns($files);
 
         if ($leaks !== []) {

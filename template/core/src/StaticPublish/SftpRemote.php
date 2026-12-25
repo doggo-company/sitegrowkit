@@ -7,6 +7,7 @@ namespace AgentCms\Core\StaticPublish;
 use phpseclib3\Crypt\Common\PrivateKey;
 use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Net\SFTP;
+use phpseclib3\System\SSH\Agent;
 
 /**
  * SFTP の公開先（phpseclib）。
@@ -22,7 +23,9 @@ final class SftpRemote implements RemoteFiles
 
     public static function connect(SftpConnection $to): self
     {
-        $key = self::loadKey($to);
+        $key = $to->agentSocket === ''
+            ? self::loadKey($to)
+            : self::attempt('ssh-agent への接続', static fn (): Agent => new Agent($to->agentSocket));
         $sftp = new SFTP($to->host, $to->port, self::TIMEOUT_SECONDS);
         $sftp->setTimeout(self::TIMEOUT_SECONDS);
         $sftp->disableStatCache();

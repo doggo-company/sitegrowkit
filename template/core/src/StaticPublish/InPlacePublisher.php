@@ -14,6 +14,8 @@ use AgentCms\Core\StaticExport\StaticPath;
  * **ページ同士の新旧は揃わない。** HTML を置き換えている間に切れると、
  * 送り直すまで新しいページと古いページが並ぶ。
  *
+ * 前の版の画像・CSS は、次の公開まで残す。置き換えの直前に HTML を受け取った訪問者が取りに来る。
+ *
  * 置いた物の一覧（inventory）を公開フォルダの**外**に持ち、消すのはその一覧にある物だけ。
  */
 final class InPlacePublisher
@@ -29,7 +31,7 @@ final class InPlacePublisher
 
     public function publish(StaticPackage $package, bool $overwriteUnknown = false): PublishResult
     {
-        $placed = $this->inventory();
+        ['paths' => $placed, 'live' => $live] = $this->inventory();
         $new = array_column($package->files, 'path');
 
         if (! $overwriteUnknown) {
@@ -38,10 +40,14 @@ final class InPlacePublisher
 
         // 送る前に「置くかもしれない物」を足す。切れても、次回の掃除から漏れない
         $possible = array_values(array_unique([...$placed, ...$new]));
-        $this->saveInventory($possible);
+        $this->saveInventory($possible, $live);
 
         $sent = 0;
-        foreach (['asset', 'page'] as $kind) {
+        foreach (['config', 'asset', 'page'] as $kind) {
+            if ($kind === 'page' && array_diff($new, $live) !== []) {
+                // ここから新しい HTML が見え始める。途中で切れて別の版を送っても、この版の画像を残す
+                $this->saveInventory($possible, array_values(array_unique([...$live, ...$new])));
+            }
             foreach ($package->files as $file) {
                 if ($file['kind'] === $kind) {
                     $sent += VerifiedUpload::put($this->remote, $this->at($file['path']), $package->bytes($file['path'])) ? 1 : 0;
@@ -50,13 +56,17 @@ final class InPlacePublisher
         }
 
         // 消すのも HTML が先。画像を先に消すと、まだ在る古いページの画像が欠ける
-        $old = array_diff($possible, $new);
-        usort($old, static fn (string $a, string $b): int => [str_starts_with($a, 'assets/'), $a] <=> [str_starts_with($b, 'assets/'), $b]);
+        $order = ['page' => 0, 'config' => 1, 'asset' => 2];
+        $isAsset = static fn (string $path): bool => StaticPackage::kindOf($path) === 'asset';
+        // 同じ版をもう一度送ったときは、残してある前の版の画像をそのまま残す
+        $keep = array_filter(array_diff($live, $new) === [] && array_diff($new, $live) === [] ? $placed : $live, $isAsset);
+        $old = array_diff($possible, $new, $keep);
+        usort($old, static fn (string $a, string $b): int => [$order[StaticPackage::kindOf($a)], $a] <=> [$order[StaticPackage::kindOf($b)], $b]);
         foreach ($old as $path) {
             $this->remote->delete($this->at($path));
         }
 
-        $this->saveInventory($new);
+        $this->saveInventory(array_values(array_unique([...$new, ...$keep])), $new);
 
         return new PublishResult($package->version, $sent, count($new) - $sent, count($old));
     }
@@ -77,13 +87,13 @@ final class InPlacePublisher
         }
     }
 
-    /** @return list<string> */
+    /** @return array{paths: list<string>, live: list<string>} 置いた物の全部と、最後に公開し終えた版の物 */
     private function inventory(): array
     {
         $json = $this->remote->read(self::INVENTORY);
 
         if ($json === null) {
-            return [];
+            return ['paths' => [], 'live' => []];
         }
 
         $data = json_decode($json, true);
@@ -93,20 +103,26 @@ final class InPlacePublisher
         }
 
         // 公開先から読んだ物で削除先を決めるので、形を確かめてから使う
-        return array_map(
+        $safe = static fn (mixed $paths): array => array_map(
             static fn (mixed $path): string => is_string($path) && StaticPath::isSafe($path)
                 ? $path
                 : throw new PublishFailed('公開先の一覧に使えないパスがあります'),
-            array_values($data['paths']),
+            is_array($paths) ? array_values($paths) : [],
         );
+
+        return ['paths' => $safe($data['paths']), 'live' => $safe($data['live'] ?? [])];
     }
 
-    /** @param list<string> $paths */
-    private function saveInventory(array $paths): void
+    /**
+     * @param  list<string>  $paths
+     * @param  list<string>  $live
+     */
+    private function saveInventory(array $paths, array $live): void
     {
         sort($paths, SORT_STRING);
+        sort($live, SORT_STRING);
         VerifiedUpload::put($this->remote, self::INVENTORY, json_encode(
-            ['format' => self::FORMAT, 'paths' => $paths],
+            ['format' => self::FORMAT, 'paths' => $paths, 'live' => $live],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
         ));
     }
