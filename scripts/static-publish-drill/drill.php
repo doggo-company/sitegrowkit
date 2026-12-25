@@ -87,7 +87,7 @@ function look(string $mode, string $case): array
         }
         $prices[$page] = $has[0];
 
-        preg_match_all('#/assets/([0-9a-f]{32})\.\w+#', $html, $assets, PREG_SET_ORDER);
+        preg_match_all('#/_assets/([0-9a-f]{32})\.\w+#', $html, $assets, PREG_SET_ORDER);
         if (count($assets) < 3) {
             $broken[] = "/{$page}/ の参照が少なすぎる";
         }

@@ -37,5 +37,6 @@ interface RemoteFiles
      */
     public function names(string $dir): array;
 
-    public function deleteTree(string $dir): void;
+    /** 空のフォルダだけを消す。何か残っていれば（人が置いた物かもしれないので）何もしない */
+    public function removeEmptyDir(string $dir): void;
 }

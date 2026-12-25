@@ -17,17 +17,15 @@ use phpseclib3\System\SSH\Agent;
  */
 final class SftpRemote implements RemoteFiles
 {
-    private const TIMEOUT_SECONDS = 30;
-
     private function __construct(private readonly SFTP $sftp, private readonly string $root) {}
 
-    public static function connect(SftpConnection $to): self
+    public static function connect(SftpConnection $to, ?SFTP $sftp = null): self
     {
         $key = $to->agentSocket === ''
             ? self::loadKey($to)
             : self::attempt('ssh-agent への接続', static fn (): Agent => new Agent($to->agentSocket));
-        $sftp = new SFTP($to->host, $to->port, self::TIMEOUT_SECONDS);
-        $sftp->setTimeout(self::TIMEOUT_SECONDS);
+        $sftp ??= new SFTP($to->host, $to->port, $to->timeoutSeconds);
+        $sftp->setTimeout($to->timeoutSeconds);
         $sftp->disableStatCache();
 
         // 鍵を使う前に、つないだ相手が本人かを確かめる
@@ -48,7 +46,19 @@ final class SftpRemote implements RemoteFiles
 
     public function read(string $path): ?string
     {
-        $bytes = $this->run("読み取り {$path}", fn (): mixed => $this->sftp->get($this->at($path)), missing: true);
+        $stat = $this->run("大きさの確認 {$path}", fn (): mixed => $this->sftp->stat($this->at($path)), missing: true);
+
+        if ($stat === null) {
+            return null;
+        }
+
+        $size = is_array($stat) && is_int($stat['size'] ?? null) ? $stat['size'] : throw new PublishFailed("大きさが分かりません: {$path}");
+        // 長さを渡さない get() は、終わりの先まで読みに行き、余った返事を 1 つずつ上限まで待つ（時間切れにならない）
+        $bytes = $this->run("読み取り {$path}", fn (): mixed => $this->sftp->get($this->at($path), false, 0, $size), missing: true);
+
+        if (is_string($bytes) && strlen($bytes) !== $size) {
+            throw new PublishFailed("最後まで読めませんでした: {$path}");
+        }
 
         return is_string($bytes) ? $bytes : null;
     }
@@ -97,9 +107,11 @@ final class SftpRemote implements RemoteFiles
             : [];
     }
 
-    public function deleteTree(string $dir): void
+    public function removeEmptyDir(string $dir): void
     {
-        $this->run("削除 {$dir}", fn (): bool => $this->sftp->delete($this->at($dir), true), missing: true);
+        if ($this->names($dir) === []) {
+            $this->run("フォルダの削除 {$dir}", fn (): bool => $this->sftp->rmdir($this->at($dir)), missing: true);
+        }
     }
 
     private function makeParent(string $path): void

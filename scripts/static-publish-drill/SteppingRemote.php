@@ -66,9 +66,9 @@ final class SteppingRemote implements RemoteFiles
         return $this->inner->names($dir);
     }
 
-    public function deleteTree(string $dir): void
+    public function removeEmptyDir(string $dir): void
     {
-        $this->step("deleteTree {$dir}");
-        $this->inner->deleteTree($dir);
+        $this->step("removeEmptyDir {$dir}");
+        $this->inner->removeEmptyDir($dir);
     }
 }

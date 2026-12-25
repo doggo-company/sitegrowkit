@@ -87,8 +87,39 @@ final class StaticExportCommandTest extends TestCase
 
         $this->assertContains('price/.htaccess', array_column($package->files, 'path'));
         $this->assertStringContainsString('https://example.com/school/price', $html);
-        $this->assertSame(0, preg_match('#(?<!/school)/assets/[0-9a-f]{32}#', $html));
+        $this->assertSame(0, preg_match('#(?<!/school)/_assets/[0-9a-f]{32}#', $html));
         $this->assertSame(0, preg_match('#https?://example\.com(?!/school)#', $html));
+    }
+
+    /** 版が毎回変わると、続けて 2 回公開しただけで、戻し先の前の版が公開先から消える */
+    public function test_exporting_the_same_content_twice_gives_the_same_version(): void
+    {
+        $site = new StaticSampleSite;
+        $site->create('price', '298,000円');
+        $site->publish('price');
+
+        // nonce を付けるのは本物の Vite だけ（ふだんの試験では外してある）。build が無くても動くよう、見本の build を使う
+        $public = $this->out.'-public';
+        File::ensureDirectoryExists($public.'/build');
+        File::put($public.'/build/public.css', 'body{color:#111}');
+        File::put($public.'/build/manifest.json', (string) json_encode(array_map(
+            static fn (string $src): array => ['file' => 'public.css', 'src' => $src],
+            array_combine($entries = ['resources/css/public.css', 'resources/css/document.css'], $entries),
+        )));
+        File::isDirectory(public_path('imported')) && File::copyDirectory(public_path('imported'), $public.'/imported');
+        $this->app->usePublicPath($public);
+        $this->withVite();
+
+        try {
+            $this->assertStringContainsString('nonce="', (string) $this->get('/price')->assertOk()->getContent());
+            $first = $this->export(['price']);
+            $this->travel(1)->hours();
+
+            $this->assertSame($first->version, $this->export(['price'])->version);
+            $this->assertStringNotContainsString('nonce=', implode('', $first->contents()));
+        } finally {
+            File::deleteDirectory($public);
+        }
     }
 
     public function test_unpublished_and_unknown_pages_are_refused(): void

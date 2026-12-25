@@ -53,14 +53,14 @@ final class StaticExporterTest extends TestCase
         $this->assertCount(1 + 5, $files);
         $this->assertStringNotContainsString('unused', implode('', $files));
         $this->assertStringNotContainsString('cms.test', implode('', $files));
-        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/assets/[0-9a-f]{32}\.css">#', $html);
-        $this->assertMatchesRegularExpression('#content="https://example\.com/assets/[0-9a-f]{32}\.png"#', $html);
+        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/_assets/[0-9a-f]{32}\.css">#', $html);
+        $this->assertMatchesRegularExpression('#content="https://example\.com/_assets/[0-9a-f]{32}\.png"#', $html);
         $this->assertStringContainsString('"url":"https:\/\/example.com\/price"', $html);
         $this->assertStringContainsString('href="https://example.com/price"', $html);
         $this->assertStringContainsString('href="https://other.example/x.png"', $html);
 
         // HTML と CSS が指す物は全部入っている
-        preg_match_all('#/(assets/[0-9a-f]{32}\.\w+)#', implode('', $files), $refs);
+        preg_match_all('#/(_assets/[0-9a-f]{32}\.\w+)#', implode('', $files), $refs);
         $this->assertSame([], array_diff($refs[1], array_keys($files)));
 
         $manifest = json_decode((string) file_get_contents($package->dir.'/manifest.json'), true);
@@ -99,14 +99,14 @@ final class StaticExporterTest extends TestCase
         $this->assertStringContainsString('"url":"https:\/\/example.com\/school\/price"', $files['price/index.html']);
         $this->assertStringContainsString('href="/school/guide"', $files['price/index.html']);
         $this->assertStringContainsString('href="//other.example/x"', $files['price/index.html']);
-        $this->assertMatchesRegularExpression('#content="https://example\.com/school/assets/[0-9a-f]{32}\.png"#', $files['price/index.html']);
+        $this->assertMatchesRegularExpression('#content="https://example\.com/school/_assets/[0-9a-f]{32}\.png"#', $files['price/index.html']);
         // 親機の /school というページは、サブフォルダの下の /school になる
         $this->assertStringContainsString('href="https://example.com/school/school">同じ', $files['price/index.html']);
         $this->assertStringNotContainsString('cms.test', $all);
         $this->assertSame(1, substr_count($all, 'school/school'));
         // 画像・CSS（CSS の中の参照も）は全部サブフォルダの下で、実物がある
-        $this->assertSame(0, preg_match('#(?<!/school)/assets/#', $all));
-        preg_match_all('#/school/(assets/[0-9a-f]{32}\.\w+)#', $all, $refs);
+        $this->assertSame(0, preg_match('#(?<!/school)/_assets/#', $all));
+        preg_match_all('#/school/(_assets/[0-9a-f]{32}\.\w+)#', $all, $refs);
         $this->assertGreaterThanOrEqual(5, count($refs[1]));
         $this->assertSame([], array_diff($refs[1], array_keys($files)));
     }
@@ -119,17 +119,21 @@ final class StaticExporterTest extends TestCase
 
         $this->assertSame([], preg_grep('/htaccess/', array_column($plain->files, 'path')) ?: []);
         $this->assertSame(
-            ['assets/.htaccess' => 'config', 'price/.htaccess' => 'config'],
+            ['_assets/.htaccess' => 'config', 'price/.htaccess' => 'config'],
             array_column(array_filter($chosen->files, static fn (array $f): bool => $f['kind'] === 'config'), 'kind', 'path'),
         );
         $this->assertStringContainsString('"no-cache"', $chosen->bytes('price/.htaccess'));
-        $this->assertStringContainsString('immutable', $chosen->bytes('assets/.htaccess'));
+        $this->assertStringContainsString('immutable', $chosen->bytes('_assets/.htaccess'));
+
+        // assets という名前のページは、画像ではなくページとして扱う
+        $named = $this->export($html, 'named', server: 'xserver', page: '/assets');
+        $this->assertStringContainsString('"no-cache"', $named->bytes('assets/.htaccess'));
 
         $this->expectException(StaticExportFailed::class);
         $this->export($html, 'typo', server: 'xsrever');
     }
 
-    /** @return array<string, array{string, string}> */
+    /** @return array<string, array{0: string, 1: string, 2?: string}> */
     public static function refused(): array
     {
         return [
@@ -137,6 +141,7 @@ final class StaticExporterTest extends TestCase
             '置き場所の外' => ['<img src="/../outside.png">', '見つかりません'],
             '符号化した外' => ['<img src="/img/%2e%2e/%2e%2e/outside.png">', '見つかりません'],
             'フォーム' => ['<form method="post" action="/contact"></form>', 'フォーム'],
+            '画像の置き場所と同じ名前' => ['<p>x</p>', '画像の置き場所', '/_assets'],
             '別の内部の住所' => ['<p>http://192.168.1.20/admin</p>', '内部の住所'],
             'localhost' => ['<!-- localhost:5173 -->', '内部の住所'],
             '鍵' => ['<pre>-----BEGIN '.'OPENSSH PRIVATE KEY-----</pre>', '鍵'],
@@ -145,10 +150,10 @@ final class StaticExporterTest extends TestCase
     }
 
     #[DataProvider('refused')]
-    public function test_it_refuses_and_leaves_no_manifest(string $html, string $reason): void
+    public function test_it_refuses_and_leaves_no_manifest(string $html, string $reason, string $page = '/price'): void
     {
         try {
-            $this->export($html);
+            $this->export($html, page: $page);
             $this->fail('書き出せてしまった');
         } catch (StaticExportFailed $e) {
             $this->assertStringContainsString($reason, $e->getMessage());
@@ -184,7 +189,7 @@ final class StaticExporterTest extends TestCase
     }
 
     /** @param list<string> $origins */
-    private function export(string $html, string $out = 'out', string $at = '2026-01-01T00:00:00+09:00', string $publicUrl = 'https://example.com', array $origins = ['http://cms.test:8180'], string $server = ''): StaticPackage
+    private function export(string $html, string $out = 'out', string $at = '2026-01-01T00:00:00+09:00', string $publicUrl = 'https://example.com', array $origins = ['http://cms.test:8180'], string $server = '', string $page = '/price'): StaticPackage
     {
         $this->file('input/pages/0.html', $html);
         $this->file('input/input.json', (string) json_encode([
@@ -197,7 +202,7 @@ final class StaticExporterTest extends TestCase
                 ['urlPrefix' => '/', 'dir' => $this->dir.'/public'],
                 ['urlPrefix' => '/storage/', 'dir' => $this->dir.'/storage'],
             ],
-            'pages' => [['path' => '/price', 'source' => 'pages/0.html']],
+            'pages' => [['path' => $page, 'source' => 'pages/0.html']],
         ]));
 
         return (new StaticExporter)->export($this->dir.'/input', $this->dir.'/'.$out);

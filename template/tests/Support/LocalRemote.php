@@ -72,9 +72,9 @@ final class LocalRemote implements RemoteFiles
         return $this->step("names {$dir}", fn (): array => is_dir($this->at($dir)) ? array_values(array_diff(scandir($this->at($dir)) ?: [], ['.', '..'])) : []);
     }
 
-    public function deleteTree(string $dir): void
+    public function removeEmptyDir(string $dir): void
     {
-        $this->step("deleteTree {$dir}", fn (): bool => (new Filesystem)->deleteDirectory($this->at($dir)));
+        $this->step("removeEmptyDir {$dir}", fn (): bool => is_dir($this->at($dir)) && count(scandir($this->at($dir)) ?: []) === 2 && rmdir($this->at($dir)));
     }
 
     /**

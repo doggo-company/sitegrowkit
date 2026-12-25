@@ -202,7 +202,7 @@ final class ReferenceRewriter
             throw new StaticExportFailed("import を使う JS は書き出せません: {$urlPath}");
         }
 
-        $output = 'assets/'.substr(hash('sha256', $bytes), 0, 32).'.'.$extension;
+        $output = StaticPackage::ASSETS.'/'.substr(hash('sha256', $bytes), 0, 32).'.'.$extension;
         $this->assets[$output] = $bytes;
 
         return '/'.($this->done[$file] = $output);

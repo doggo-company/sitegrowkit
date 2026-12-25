@@ -11,7 +11,10 @@ namespace AgentCms\Core\StaticExport;
  */
 final readonly class StaticPackage
 {
-    public const FORMAT = 'sitegrowkit.static-export/1';
+    public const FORMAT = 'sitegrowkit.static-export/2';
+
+    /** 画像・CSS の置き場所。**ページの名前になり得ない形**にする（CMS の slug は英数字と - だけ） */
+    public const ASSETS = '_assets';
 
     /** @param list<array{path: string, kind: string, size: int, sha256: string}> $files */
     private function __construct(public string $dir, public string $version, public array $files) {}
@@ -122,7 +125,7 @@ final readonly class StaticPackage
     {
         return match (true) {
             basename($path) === '.htaccess' => 'config',
-            str_starts_with($path, 'assets/') => 'asset',
+            str_starts_with($path, self::ASSETS.'/') => 'asset',
             default => 'page',
         };
     }

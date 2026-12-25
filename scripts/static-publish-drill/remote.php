@@ -70,7 +70,7 @@ function look(string $name, string $mode, bool $bypassCache = false): array
             continue;
         }
         $prices[$page] = $m[0];
-        preg_match_all('#/assets/[0-9a-f]{32}\.\w+#', $html, $found);
+        preg_match_all('#/_assets/[0-9a-f]{32}\.\w+#', $html, $found);
         count($found[0]) >= 3 || $broken[] = "/{$page}/ の参照が少なすぎる";
         array_push($assets, ...$found[0]);
     }
@@ -91,7 +91,7 @@ function missing(string $name, string $mode, array $assets, string $query = ''):
     $missing = [];
     foreach ($assets as $path) {
         [$status, $bytes] = http(base($name, $mode).$path.$query);
-        if ($status !== 200 || ! str_starts_with(hash('sha256', $bytes), substr($path, 8, 32))) {
+        if ($status !== 200 || ! str_starts_with(hash('sha256', $bytes), substr($path, 9, 32))) {
             $missing[] = "{$path} ({$status})";
         }
     }

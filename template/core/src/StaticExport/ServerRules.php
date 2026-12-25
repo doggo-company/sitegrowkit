@@ -34,7 +34,7 @@ final class ServerRules
         foreach ($paths as $path) {
             // 下の階層には上の階層の設定が効くので、いちばん上のフォルダにだけ置く
             $top = explode('/', $path, 2)[0];
-            $rules[$top.'/.htaccess'] = $top === 'assets' ? self::ASSET : self::PAGE;
+            $rules[$top.'/.htaccess'] = $top === StaticPackage::ASSETS ? self::ASSET : self::PAGE;
         }
 
         return $rules;

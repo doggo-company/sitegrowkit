@@ -77,6 +77,10 @@ final readonly class StaticExportInput
             $path = self::string($row, 'path');
             StaticPath::assertSafe(ltrim($path, '/'));
 
+            if (explode('/', ltrim($path, '/'))[0] === StaticPackage::ASSETS) {
+                throw new StaticExportFailed("画像の置き場所と同じ名前のページは書き出せません: {$path}");
+            }
+
             if (isset($pages[$path])) {
                 throw new StaticExportFailed("同じページが 2 回あります: {$path}");
             }

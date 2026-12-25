@@ -17,6 +17,7 @@ use AgentCms\Core\StaticExport\StaticPath;
  * 前の版の画像・CSS は、次の公開まで残す。置き換えの直前に HTML を受け取った訪問者が取りに来る。
  *
  * 置いた物の一覧（inventory）を公開フォルダの**外**に持ち、消すのはその一覧にある物だけ。
+ * 一覧は 1 つの公開フォルダの物なので、`public_dir` も書いておき、違えば何もせずに止まる。
  */
 final class InPlacePublisher
 {
@@ -32,11 +33,11 @@ final class InPlacePublisher
     public function publish(StaticPackage $package, bool $overwriteUnknown = false): PublishResult
     {
         ['paths' => $placed, 'live' => $live] = $this->inventory();
-        $new = array_column($package->files, 'path');
-
-        if (! $overwriteUnknown) {
-            $this->refuseUnknownFiles($package, $placed);
-        }
+        // 中身がたまたま同じ、元からあるファイルは一覧に載せない。載せると、後で自分の物として消してしまう
+        $new = array_values(array_diff(
+            array_column($package->files, 'path'),
+            $overwriteUnknown ? [] : $this->unknownButIdentical($package, $placed),
+        ));
 
         // 送る前に「置くかもしれない物」を足す。切れても、次回の掃除から漏れない
         $possible = array_values(array_unique([...$placed, ...$new]));
@@ -64,16 +65,24 @@ final class InPlacePublisher
         usort($old, static fn (string $a, string $b): int => [$order[StaticPackage::kindOf($a)], $a] <=> [$order[StaticPackage::kindOf($b)], $b]);
         foreach ($old as $path) {
             $this->remote->delete($this->at($path));
+            $this->remote->delete($this->at($path).VerifiedUpload::PARTIAL_SUFFIX); // 送りかけで切れた残り
         }
 
         $this->saveInventory(array_values(array_unique([...$new, ...$keep])), $new);
 
-        return new PublishResult($package->version, $sent, count($new) - $sent, count($old));
+        return new PublishResult($package->version, $sent, count($package->files) - $sent, count($old));
     }
 
-    /** @param list<string> $placed */
-    private function refuseUnknownFiles(StaticPackage $package, array $placed): void
+    /**
+     * 自分で置いていない同名のファイルを探す。中身が違えば止まる。
+     *
+     * @param  list<string>  $placed
+     * @return list<string> 中身が同じだった物
+     */
+    private function unknownButIdentical(StaticPackage $package, array $placed): array
     {
+        $identical = [];
+
         foreach ($package->files as ['path' => $path, 'sha256' => $sha256]) {
             if (in_array($path, $placed, true)) {
                 continue;
@@ -81,10 +90,17 @@ final class InPlacePublisher
 
             $existing = $this->remote->read($this->at($path));
 
-            if ($existing !== null && hash('sha256', $existing) !== $sha256) {
+            if ($existing === null) {
+                continue;
+            }
+
+            if (hash('sha256', $existing) !== $sha256) {
                 throw new PublishFailed("公開先に、この仕組みで置いていないファイルがあります: {$path}（上書きしてよければ --overwrite）");
             }
+            $identical[] = $path;
         }
+
+        return $identical;
     }
 
     /** @return array{paths: list<string>, live: list<string>} 置いた物の全部と、最後に公開し終えた版の物 */
@@ -100,6 +116,10 @@ final class InPlacePublisher
 
         if (! is_array($data) || ($data['format'] ?? null) !== self::FORMAT || ! is_array($data['paths'] ?? null)) {
             throw new PublishFailed('公開先の一覧（inventory.json）を読めません');
+        }
+
+        if (($data['publicDir'] ?? null) !== $this->publicDir) {
+            throw new PublishFailed('公開フォルダ（public_dir）が、前に公開したときと違うか、記録がありません。何も変えていません。前と同じ public_dir に戻すか、別の root を指定してください');
         }
 
         // 公開先から読んだ物で削除先を決めるので、形を確かめてから使う
@@ -122,7 +142,7 @@ final class InPlacePublisher
         sort($paths, SORT_STRING);
         sort($live, SORT_STRING);
         VerifiedUpload::put($this->remote, self::INVENTORY, json_encode(
-            ['format' => self::FORMAT, 'paths' => $paths, 'live' => $live],
+            ['format' => self::FORMAT, 'publicDir' => $this->publicDir, 'paths' => $paths, 'live' => $live],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
         ));
     }

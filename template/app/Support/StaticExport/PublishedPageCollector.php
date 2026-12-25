@@ -10,6 +10,7 @@ use AgentCms\Core\StaticExport\StaticExportInput;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Vite;
 
 /**
  * 公開中のページを、書き出しの入力フォルダにする。
@@ -70,7 +71,8 @@ final class PublishedPageCollector
             throw new StaticExportFailed("ページを描画できませんでした: {$slug}（{$response->getStatusCode()}）");
         }
 
-        return (string) $response->getContent();
+        // nonce は応答ごとに変わる使い捨ての値で、静的な公開先では意味が無い。残すと、同じ内容でも毎回別の版になる
+        return str_replace(' nonce="'.Vite::cspNonce().'"', '', (string) $response->getContent());
     }
 
     /** @return list<string> */

@@ -10,3 +10,5 @@ ForceCommand internal-sftp
 AllowTcpForwarding no
 # わざと何度も切るので、接続元の締め出しを止める（試験用）
 PerSourcePenalties no
+# 黙る相手の試験は、同時に何本もつなぐ
+MaxStartups 100

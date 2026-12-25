@@ -18,6 +18,8 @@ final readonly class SftpConnection
         public string $root,
         /** 鍵ファイルの代わりに使う ssh-agent の socket。空なら鍵ファイル */
         public string $agentSocket = '',
+        /** 相手がこの秒数だけ黙ったら、失敗として終わる */
+        public int $timeoutSeconds = 30,
     ) {
         if ($agentSocket !== '' && $keyPath !== '') {
             throw new PublishFailed('SFTP の鍵は、鍵ファイルか ssh-agent のどちらか1つだけ設定してください');
@@ -29,8 +31,12 @@ final readonly class SftpConnection
             }
         }
 
-        if ($root[0] !== '/' || trim($root, '/') === '' || str_contains($root, '..')) {
-            throw new PublishFailed('SFTP の root は / より下の絶対パスで指定してください');
+        if ($root[0] !== '/' || trim($root, '/') === '' || str_contains($root, '..') || in_array('.', explode('/', $root), true)) {
+            throw new PublishFailed('SFTP の root は / より下の絶対パスで指定してください（. と .. は使えません）');
+        }
+
+        if ($timeoutSeconds < 1) {
+            throw new PublishFailed('SFTP の待ち時間の上限は 1 秒以上にしてください');
         }
     }
 

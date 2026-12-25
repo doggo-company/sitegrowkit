@@ -31,17 +31,17 @@ CMS → **入力フォルダ** → 書き出し → **出力フォルダ** → �
 
 | 項目 | 中身 |
 | --- | --- |
-| `format` | `sitegrowkit.static-export/1` |
+| `format` | `sitegrowkit.static-export/2` |
 | `version` | 版。各行 `<sha256>␣␣<path>` を並べ替えて改行でつないだものの sha256、先頭 16 桁。**中身が同じなら同じ版** |
 | `publicUrl` / `renderedAt` | 入力と同じ |
 | `files[]` | `path`・`kind`（`page` / `asset`、`server` を選んだときだけ `config`）・`size`・`sha256` |
 | `linksOutsideExport` | 書き出しに含まれないページへのリンク |
 
 - `/price` は `files/price/index.html` になる
-- 画像・CSS・JS・フォントは `files/assets/<中身の sha256 の先頭 32 桁>.<拡張子>`。中身が変われば名前も変わる
+- 画像・CSS・JS・フォントは `files/_assets/<中身の sha256 の先頭 32 桁>.<拡張子>`。中身が変われば名前も変わる。CMS のページの名前に `_` は使えないので、`assets` という名前のページともぶつからない
 - 入れるのは HTML と CSS が指すファイルだけ。`assetRoots` の外は、symlink の先でも入れない
-- 参照の値以外は HTML を書き換えない
-- `server` を選んだときだけ、ページのいちばん上のフォルダと `assets/` に `.htaccess` が入る。公開フォルダの直下には置かない（管理画面が書いた物とぶつかるため）
+- 参照の値以外は HTML を書き換えない（CMS は渡す前に、応答ごとに変わる CSP の `nonce` を外す。残すと、同じ内容でも毎回別の版になる）
+- `server` を選んだときだけ、ページのいちばん上のフォルダと `_assets/` に `.htaccess` が入る。公開フォルダの直下には置かない（管理画面が書いた物とぶつかるため）
 - `manifest.json` は最後に書く。無ければ途中で止まったもの。公開先の公開フォルダには置かない
 
 **止める条件**：参照先のファイルが無い、フォームがある、`import` を使う JS がある、内部の住所・手元のパス・秘密鍵・CSRF の印が残っている。CMS 側はさらに、下書き・予約前の文字と設定の秘密を DB と設定から集め、1 件でも当たれば止める。見つけた文字は表示しない。
@@ -53,11 +53,14 @@ CMS → **入力フォルダ** → 書き出し → **出力フォルダ** → �
 | | `switch` | `in-place` |
 | --- | --- | --- |
 | 公開フォルダ | `<root>/current`（symlink）を指すように設定できるサーバー | 変えられないサーバー |
-| 手順 | 画像・CSS を `<root>/assets` へ、HTML を `releases/<版>` へ全部送り、照合してから `current` を 1 回で付け替える | `.htaccess` → 画像・CSS → HTML → 削除 |
+| 手順 | 画像・CSS を `<root>/_assets` へ、HTML を `releases/<版>` へ全部送り、照合してから `current` を 1 回で付け替える | `.htaccess` → 画像・CSS → HTML → 削除 |
 | 途中で切れたとき | 全ページが前の版のまま | 全ページ開く。**HTML を置き換えている間に切れると、ページ同士で新旧が混ざる** |
-| 残すもの | 今の版と 1 つ前（HTML・画像・CSS）、`<root>/.sitegrowkit-static/releases/`（版ごとの画像の一覧） | 1 つ前の版の画像・CSS、`<root>/.sitegrowkit-static/inventory.json`（置いた物の一覧） |
+| 残すもの | 今の版と 1 つ前（HTML・画像・CSS）、`<root>/.sitegrowkit-static/releases/`（版ごとの、置いた物の記録） | 1 つ前の版の画像・CSS、`<root>/.sitegrowkit-static/inventory.json`（置いた物の一覧） |
 
-- `in-place` が消すのは一覧にある物だけ。同名の別ファイルがあれば止まる（`--overwrite` で上書き）
+- どちらの方式も、**消す・上書きするのは自分の記録にある物だけ**。中身が違う同名のファイルがあれば、何も送らずに止まる（`in-place` は `--overwrite` で上書きできる）。中身が同じなら使うが、自分の物にはせず、後で消さない
+- `switch` は、`current` が自分の置いた版でない場所を指していても止まる。`current` は先に作らず、CMS 本体の配置先とは別の `root` を使う
+- `in-place` は `public_dir` も記録し、変わっていたら止まる（`--overwrite` を付けても）
+- 相手が 30 秒黙ったら、失敗として終わる
 - 1 回の書き出しが公開物の**全部**になる。前回あって今回ないページは消える
 - 1 つ前の版の画像・CSS は、次の公開まで残す。切り替えの直前に HTML を受け取った訪問者が、後から取りに来ても開く。続けて 2 回公開すると、2 つ前の版の画像は 404 になり得る
 - 前の版へ戻すときは、前の版の書き出しフォルダを指定して `agentcms:static-publish` を流す。`switch` なら公開先に残っている版へ付け替えるだけで済む。**書き出しフォルダは消さずに取っておく**
@@ -69,7 +72,7 @@ XServer は、公開先の前にある中継サーバーが URL ごとに応答�
 | 対象 | `Cache-Control` |
 | --- | --- |
 | HTML | `no-cache`（毎回、公開先に確かめる） |
-| `assets/`（中身が変わると名前も変わる） | `public, max-age=31536000, immutable` |
+| `_assets/`（中身が変わると名前も変わる） | `public, max-age=31536000, immutable` |
 
 選ばなければ何も足さない。Apache の `mod_headers` が無いサーバーでは、足しても効かない。公開した後に `curl -I <ページの URL>` で `cache-control: no-cache` が出ることを確かめる。
 
@@ -87,5 +90,5 @@ XServer は、公開先の前にある中継サーバーが URL ごとに応答�
 ## 試験
 
 - `template/tests/{Unit,Feature}/StaticExport/`：Docker なし。全部の操作の位置で切る
-- `scripts/static-publish-drill/run.sh`：試験用の SFTP＋Web サーバーのコンテナを 1 つ立て、本物の TCP を切って HTTP で確かめる
+- `scripts/static-publish-drill/run.sh`：試験用の SFTP＋Web サーバーのコンテナを 1 つ立て、本物の TCP を切って HTTP で確かめる。最初に、他人の物に触らないことと、黙った相手を時間切れで諦めることも見る（`DRILL_ONLY=guard` でそこだけ）
 - `scripts/static-publish-drill/remote.php`：実在のサーバーで、公開コマンドの通信を途中で切り、ふつうの URL で確かめる。接続先は環境変数で渡し、リポには書かない。1 本ずつ順に流す

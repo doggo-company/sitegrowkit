@@ -7,18 +7,20 @@
  *
  * 閉じるたびに、通した量を `<合図のファイル>.total` に「上り 下り」で書く。
  *
- * 合図: `up N` = クライアントから N byte 通したら切る / `down 0` = 次の返事を渡さずに切る
+ * 合図: `up N` = クライアントから N byte 通したら切る / `down 0` = 次の返事を渡さずに切る /
+ *       `hold N` = 返事を N byte 渡したら、**切らずに黙る**（つながったまま何も届かない）
  */
 [, $listen, $target, $control] = $argv;
 $host = $argv[4] ?? '127.0.0.1';
 $server = stream_socket_server("tcp://127.0.0.1:{$listen}") ?: exit(1);
-/** @var array<int, array{client: resource, upstream: resource, passed: int, up: int, down: int}> $pairs */
+/** @var array<int, array{client: resource, upstream: resource, passed: int, up: int, down: int, held: bool}> $pairs */
 $pairs = [];
 
 while (true) {
     $read = [$server];
     foreach ($pairs as $pair) {
-        array_push($read, $pair['client'], $pair['upstream']);
+        // 黙っている間も、クライアントが閉じたことだけは見る
+        array_push($read, $pair['client'], ...($pair['held'] ? [] : [$pair['upstream']]));
     }
     $none = null;
     if (! stream_select($read, $none, $none, 5)) {
@@ -29,7 +31,7 @@ while (true) {
         $client = stream_socket_accept($server);
         $upstream = @stream_socket_client("tcp://{$host}:{$target}");
         if ($client && $upstream) {
-            $pairs[] = ['client' => $client, 'upstream' => $upstream, 'passed' => 0, 'up' => 0, 'down' => 0];
+            $pairs[] = ['client' => $client, 'upstream' => $upstream, 'passed' => 0, 'up' => 0, 'down' => 0, 'held' => false];
         }
     }
 
@@ -45,6 +47,10 @@ while (true) {
 
             if (! $cut && is_string($order) && $order !== '') {
                 [$orderWay, $limit] = explode(' ', $order);
+                if ($orderWay === 'hold' && $way === 'down') {
+                    $data = substr($data, 0, max(0, (int) $limit - $pairs[$i]['down']));
+                    $pairs[$i]['held'] = $pairs[$i]['down'] + strlen($data) >= (int) $limit;
+                }
                 if ($orderWay === $way) {
                     $left = (int) $limit - $pairs[$i]['passed'];
                     $cut = strlen($data) > $left;
@@ -54,6 +60,10 @@ while (true) {
             }
 
             $pairs[$i][$way] += strlen((string) $data);
+
+            if ($pairs[$i]['held'] && $way === 'up') {
+                $data = '';
+            }
 
             for ($sent = 0; $sent < strlen((string) $data); $sent += $n) {
                 $n = @fwrite($pair[$to], substr($data, $sent));

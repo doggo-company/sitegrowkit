@@ -3,6 +3,7 @@
 #
 #   sh scripts/static-publish-drill/run.sh            … 2 方式とも
 #   DRILL_MODES=switch sh scripts/static-publish-drill/run.sh
+#   DRILL_ONLY=guard sh scripts/static-publish-drill/run.sh   … 切断の前の「守りの試験」（guard.php）だけ
 #   DRILL_KEEP=<フォルダ> を付けると、記録（JSON）と書き出した物を残す
 #
 # 立てるのは試験用のコンテナ 1 つだけ。127.0.0.1 にだけ開き、終わったらコンテナと image を消す。
@@ -32,6 +33,9 @@ DRILL_SFTP_PORT=$(port 22); DRILL_HTTP_SWITCH=$(port 8081); DRILL_HTTP_INPLACE=$
 DRILL_PROXY_PORT=${DRILL_PROXY_PORT:-42710}
 DRILL_FINGERPRINT=$(docker exec "$name" sh -c 'until [ -s /etc/ssh/ssh_host_ed25519_key.pub ]; do sleep 0.1; done; ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' | cut -d' ' -f2)
 export DRILL_SFTP_PORT DRILL_HTTP_SWITCH DRILL_HTTP_INPLACE DRILL_PROXY_PORT DRILL_FINGERPRINT
+
+"$PHP" "$here/guard.php"
+if [ "${DRILL_ONLY:-}" = guard ]; then exit 0; fi
 
 APP_ENV=testing APP_DEBUG=false APP_KEY="base64:$(head -c 32 /dev/urandom | base64)" APP_URL=http://cms-host.internal:8180 \
   DB_CONNECTION=sqlite DB_DATABASE="$DRILL_WORK/db.sqlite" CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync \

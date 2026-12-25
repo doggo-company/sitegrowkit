@@ -282,7 +282,7 @@ final class StaticPublishTest extends TestCase
 
         foreach (self::PAGES as $page) {
             $html = (string) file_get_contents("{$public}/{$page}/index.html");
-            if (preg_match('#<b>(old|new)</b>.*src="(/assets/[^"]+)".*</html>$#s', $html, $m) !== 1) {
+            if (preg_match('#<b>(old|new)</b>.*src="(/_assets/[^"]+)".*</html>$#s', $html, $m) !== 1) {
                 $this->fail("{$page} が欠けている");
             }
             $this->assertStringEqualsFile($public.$m[2], str_repeat($m[1], 100), "{$page} の画像が違う");
