@@ -1,0 +1,12 @@
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /etc/ssh/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowUsers site
+# 共有サーバーに合わせ、コマンドは使えない（SFTP だけ）
+Subsystem sftp internal-sftp
+ForceCommand internal-sftp
+AllowTcpForwarding no
+# わざと何度も切るので、接続元の締め出しを止める（試験用）
+PerSourcePenalties no

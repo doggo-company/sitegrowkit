@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AgentCms\Core\StaticPublish;
+
+use phpseclib3\Crypt\Common\PrivateKey;
+use phpseclib3\Crypt\PublicKeyLoader;
+use phpseclib3\Net\SFTP;
+
+/**
+ * SFTP の公開先（phpseclib）。
+ *
+ * Laravel の SFTP ディスク（flysystem）を使わないのは、公開に要る 2 つの操作を持たないためである。
+ * 参照先（symlink）の付け替えと、上書きの置き換え（`posix-rename@openssh.com`）。
+ */
+final class SftpRemote implements RemoteFiles
+{
+    private const TIMEOUT_SECONDS = 30;
+
+    private function __construct(private readonly SFTP $sftp, private readonly string $root) {}
+
+    public static function connect(SftpConnection $to): self
+    {
+        $key = self::loadKey($to);
+        $sftp = new SFTP($to->host, $to->port, self::TIMEOUT_SECONDS);
+        $sftp->setTimeout(self::TIMEOUT_SECONDS);
+        $sftp->disableStatCache();
+
+        // 鍵を使う前に、つないだ相手が本人かを確かめる
+        $hostKey = self::attempt('接続', static fn (): mixed => $sftp->getServerPublicHostKey());
+        $blob = is_string($hostKey) ? base64_decode(explode(' ', $hostKey)[1] ?? '', true) : false;
+        $fingerprint = $blob === false ? '' : 'SHA256:'.rtrim(base64_encode(hash('sha256', $blob, true)), '=');
+
+        if (! hash_equals($to->hostFingerprint, $fingerprint)) {
+            throw new PublishFailed('接続先のホスト鍵が設定と違います。送信していません');
+        }
+
+        if (self::attempt('ログイン', static fn (): bool => $sftp->login($to->user, $key)) !== true) {
+            throw new PublishFailed('SFTP にログインできませんでした');
+        }
+
+        return new self($sftp, rtrim($to->root, '/'));
+    }
+
+    public function read(string $path): ?string
+    {
+        $bytes = $this->run("読み取り {$path}", fn (): mixed => $this->sftp->get($this->at($path)), missing: true);
+
+        return is_string($bytes) ? $bytes : null;
+    }
+
+    public function write(string $path, string $bytes): void
+    {
+        $this->makeParent($path);
+        $this->run("書き込み {$path}", fn (): bool => $this->sftp->put($this->at($path), $bytes));
+    }
+
+    public function replace(string $from, string $to): void
+    {
+        $this->run("置き換え {$to}", fn (): bool => $this->sftp->posix_rename($this->at($from), $this->at($to)));
+    }
+
+    public function delete(string $path): void
+    {
+        $this->run("削除 {$path}", fn (): bool => $this->sftp->delete($this->at($path), false), missing: true);
+    }
+
+    public function link(string $target, string $link): void
+    {
+        $this->makeParent($link);
+        $this->run("参照先の作成 {$link}", fn (): bool => $this->sftp->symlink($target, $this->at($link)));
+    }
+
+    public function readLink(string $link): ?string
+    {
+        $stat = $this->run("確認 {$link}", fn (): mixed => $this->sftp->lstat($this->at($link)), missing: true);
+
+        if (! is_array($stat)) {
+            return null;
+        }
+
+        $target = $this->run("参照先の確認 {$link}", fn (): mixed => $this->sftp->readlink($this->at($link)));
+
+        return is_string($target) ? $target : throw new PublishFailed("{$link} は参照先（symlink）ではありません");
+    }
+
+    public function names(string $dir): array
+    {
+        $names = $this->run("一覧 {$dir}", fn (): mixed => $this->sftp->nlist($this->at($dir)), missing: true);
+
+        return is_array($names)
+            ? array_values(array_filter($names, static fn (mixed $n): bool => is_string($n) && $n !== '.' && $n !== '..'))
+            : [];
+    }
+
+    public function deleteTree(string $dir): void
+    {
+        $this->run("削除 {$dir}", fn (): bool => $this->sftp->delete($this->at($dir), true), missing: true);
+    }
+
+    private function makeParent(string $path): void
+    {
+        $dir = dirname($this->at($path));
+
+        if (! is_array($this->run("確認 {$path}", fn (): mixed => $this->sftp->stat($dir), missing: true))) {
+            $this->run("フォルダ作成 {$path}", fn (): bool => $this->sftp->mkdir($dir, 0755, true));
+        }
+    }
+
+    private function at(string $path): string
+    {
+        return $this->root.'/'.$path;
+    }
+
+    /**
+     * phpseclib は「無い」も「切れた」も false で返す。ここで分ける。
+     *
+     * @param  callable(): mixed  $operation
+     */
+    private function run(string $what, callable $operation, bool $missing = false): mixed
+    {
+        $result = self::attempt($what, $operation);
+
+        if ($result !== false) {
+            return $result;
+        }
+
+        if (! $this->sftp->isConnected()) {
+            throw new PublishFailed("接続が切れました（{$what}）");
+        }
+
+        if ($missing && str_starts_with((string) $this->sftp->getLastSFTPError(), 'NET_SFTP_STATUS_NO_SUCH_FILE')) {
+            return null;
+        }
+
+        throw new PublishFailed("公開先で断られました（{$what}）");
+    }
+
+    /** @param callable(): mixed $operation */
+    private static function attempt(string $what, callable $operation): mixed
+    {
+        try {
+            return $operation();
+        } catch (\Throwable $e) {
+            // 元の例外は**つながない**。引数（鍵・ファイルの中身）が trace からログへ出るため
+            throw new PublishFailed("SFTP の処理に失敗しました（{$what}・".(new \ReflectionClass($e))->getShortName().'）');
+        }
+    }
+
+    private static function loadKey(SftpConnection $to): PrivateKey
+    {
+        $contents = is_file($to->keyPath) ? file_get_contents($to->keyPath) : false;
+
+        if ($contents === false) {
+            throw new PublishFailed('SFTP の鍵ファイルを読めません（AGENTCMS_STATIC_SFTP_KEY_PATH）');
+        }
+
+        $key = self::attempt('鍵の読み込み', static fn (): mixed => $to->keyPassphrase === ''
+            ? PublicKeyLoader::load($contents)
+            : PublicKeyLoader::load($contents, $to->keyPassphrase));
+
+        return $key instanceof PrivateKey ? $key : throw new PublishFailed('SFTP の鍵ファイルが秘密鍵ではありません');
+    }
+}
