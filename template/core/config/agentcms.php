@@ -136,6 +136,34 @@ return [
     ],
 
     /*
+     * 静的書き出しと SFTP での公開（試作・docs/STATIC_EXPORT.md）。
+     *
+     * **何も設定しなければ動かない。** 今までの公開のしかた（サーバーで描画）には触らない。
+     * 鍵は中身ではなく場所を書く。`root` は公開フォルダの 1 つ上（一覧と古い版をここに置く）。
+     */
+    'static' => [
+        'public_url' => (string) env('AGENTCMS_STATIC_PUBLIC_URL', ''),
+        // 空 = 何も足さない / xserver = 新旧が混ざって見えないよう、応答のため方を決める .htaccess を足す
+        'server' => (string) env('AGENTCMS_STATIC_SERVER', ''),
+        // switch = 版のフォルダごと切り替え / in-place = 画像→HTML→削除の順送り
+        'mode' => (string) env('AGENTCMS_STATIC_MODE', 'switch'),
+        'sftp' => [
+            'host' => (string) env('AGENTCMS_STATIC_SFTP_HOST', ''),
+            'port' => (int) env('AGENTCMS_STATIC_SFTP_PORT', 22),
+            'user' => (string) env('AGENTCMS_STATIC_SFTP_USER', ''),
+            'key_path' => (string) env('AGENTCMS_STATIC_SFTP_KEY_PATH', ''),
+            'key_passphrase' => (string) env('AGENTCMS_STATIC_SFTP_KEY_PASSPHRASE', ''),
+            // 鍵ファイルの代わりに ssh-agent を使うときの socket の場所（ふつうは $SSH_AUTH_SOCK の値）
+            'agent_socket' => (string) env('AGENTCMS_STATIC_SFTP_AGENT_SOCKET', ''),
+            // `ssh-keygen -lf` が出す SHA256:… 。違う相手にはつながない
+            'host_fingerprint' => (string) env('AGENTCMS_STATIC_SFTP_HOST_FINGERPRINT', ''),
+            'root' => (string) env('AGENTCMS_STATIC_SFTP_ROOT', ''),
+            // in-place のときの公開フォルダ（root からの相対）
+            'public_dir' => (string) env('AGENTCMS_STATIC_SFTP_PUBLIC_DIR', 'public_html'),
+        ],
+    ],
+
+    /*
      * フォーム（Phase 9.12 / P0-8・SPEC §F.3・§G.2）。
      *
      * **受信そのものは既定で消さない**（OG11）。監査ログや 404 の記録と違い、
