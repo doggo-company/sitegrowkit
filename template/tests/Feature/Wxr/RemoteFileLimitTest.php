@@ -17,10 +17,9 @@ use Tests\TestCase;
  *
  * ## なぜ別の試験が要るのか
  *
- * `Http::fake()` は curl を通らない。`CURLOPT_MAXFILESIZE` も進捗 callback も
- * **一度も呼ばれない**ので、これまでは「指定が入っている」までしか確かめられなかった。
- * 今日 F-14 で起きたのがまさにこの形である — `options()` は正しいのに、
- * それが curl へ渡って**効いている**ことを誰も見ていなかった。
+ * `Http::fake()` は curl を通らない。繋ぎ方の指定が**受け付けられるかどうか**も、
+ * 進捗 callback が呼ばれるかどうかも、本物を通さないと分からない。
+ * 実際に、指定が 1 つ拒否されて**画像が 1 件も取れない**状態が、試験は緑のまま残っていた。
  *
  * ## `fetch()` を通す（**2 つの半分を出会わせる**）
  *
@@ -34,20 +33,19 @@ use Tests\TestCase;
  * **`HostResolver` と同じ constructor 注入の seam** で越える
  * （`allowPrivate` は既定 `false` のまま・`final` も保つ）。
  *
- * ## 既定では走らない
+ * ## いつも走る
  *
- * PHP の組み込みサーバーを立てるので、`WXR_MEDIA_LIMIT=1` を明示したときだけ走る
- * （`WXR_BENCHMARK` と同じ作法）。ポートが塞がっている環境で**本編のゲートを
- * 落とさない**ためである。
- *
- * ```
- * WXR_MEDIA_LIMIT=1 ./vendor/bin/pest tests/Feature/Wxr/RemoteFileLimitTest.php
- * ```
+ * 以前は `WXR_MEDIA_LIMIT=1` を付けたときだけ走る試験で、壊れても誰も気づかなかった。
+ * 繋ぐ先は自分で立てる `127.0.0.1` のサーバーだけで、外のサイトへは出ない。
+ * ポートは OS に空きを選ばせる。
  */
 final class RemoteFileLimitTest extends TestCase
 {
     /** 1 MB。fixture は 12.5 MB を流してくる */
     private const MAX_BYTES = 1024 * 1024;
+
+    /** 途中で止めれば 1 秒もかからない。`fetch()` の時間切れ（20 秒）とは区別できる長さ */
+    private const PROMPT_SECONDS = 8;
 
     private ?Process $server = null;
 
@@ -56,10 +54,6 @@ final class RemoteFileLimitTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
-        if (getenv('WXR_MEDIA_LIMIT') !== '1') {
-            $this->markTestSkipped('WXR_MEDIA_LIMIT=1 のときだけ走ります（本物の curl で当てる）');
-        }
 
         $this->port = $this->freePort();
 
@@ -96,12 +90,9 @@ final class RemoteFileLimitTest extends TestCase
     /**
      * **大きさを宣言してこない相手も止まる。**
      *
-     * 当初は「ここは進捗 callback でしか止まらない」と考えていたが、実測すると
-     * この libcurl（8.7.1）では `CURLOPT_MAXFILESIZE` だけでも止まった。
-     * 違うのは**落ちる量**で、宣言があれば 0 バイト、無ければ上限ちょうどまで落ちる。
-     *
-     * だからこの試験は「どちらの守りが効いたか」を区別しない。見ているのは
-     * **12.5 MB が丸ごと落ちてこないこと**である（`RemoteFile` の docblock 参照）。
+     * ただし `fetch()` は最後にディスク上の大きさも見るので、この試験だけでは
+     * 「途中で止めた」と「全部落としてから断った」を区別できない。
+     * 区別するのは、終わらない応答を使う下の 2 本である。
      */
     public function test_宣言のない巨大な応答も途中で切れる(): void
     {
@@ -109,6 +100,77 @@ final class RemoteFileLimitTest extends TestCase
 
         $this->assertNull($file);
         $this->assertSame(MediaFailure::TooLarge, $failure, '大きすぎたことが伝わっていません');
+    }
+
+    /** **全部を待たない。** 終わらない応答でも、上限を超えたところで切れる */
+    public function test_終わらない応答は上限で切れる(): void
+    {
+        $started = microtime(true);
+        [$file, $failure] = $this->fetchThrough('endless');
+
+        $this->assertNull($file);
+        $this->assertSame(MediaFailure::TooLarge, $failure);
+        $this->assertLessThan(self::PROMPT_SECONDS, microtime(true) - $started, '途中で止めていません');
+    }
+
+    /** 宣言が上限を超えていれば、**本文が来るのを待たない** */
+    public function test_宣言が大きければ本文を待たずに切れる(): void
+    {
+        $started = microtime(true);
+        [$file, $failure] = $this->fetchThrough('declared-stalled');
+
+        $this->assertNull($file);
+        $this->assertSame(MediaFailure::TooLarge, $failure);
+        $this->assertLessThan(self::PROMPT_SECONDS, microtime(true) - $started, '宣言を見て止めていません');
+    }
+
+    /** **宣言が嘘でも上限を超えない。** 小さく宣言して大きく送ってきても、置くのは宣言の分まで */
+    public function test_宣言より多く送られても上限を超えない(): void
+    {
+        [$file, $failure] = $this->fetchThrough('understated');
+
+        $this->assertNull($failure);
+        $this->assertNotNull($file);
+        $this->assertSame(1024, filesize($file->path));
+
+        $file->discard();
+    }
+
+    /** 圧縮された応答を**ディスクの上で膨らませない** */
+    public function test_圧縮された応答は解かずに置く(): void
+    {
+        [$file, $failure] = $this->fetchThrough('encoded');
+
+        $this->assertNull($failure);
+        $this->assertNotNull($file);
+        $this->assertLessThan(self::MAX_BYTES, filesize($file->path));
+        $this->assertStringStartsWith("\x1f\x8b", (string) file_get_contents($file->path));
+
+        $file->discard();
+    }
+
+    /** 本物の応答でも**転送先を追わない** */
+    public function test_転送の応答は追わない(): void
+    {
+        [$file, $failure] = $this->fetchThrough('redirect');
+
+        $this->assertNull($file);
+        $this->assertSame(MediaFailure::Redirected, $failure);
+    }
+
+    /**
+     * **判定した IP へ、本当に繋いでいる。**
+     *
+     * `.invalid` は名前解決できない（RFC 6761）。取れたなら、固定の行が curl に効いている。
+     */
+    public function test_判定した住所へ固定して繋ぐ(): void
+    {
+        [$file, $failure] = $this->fetchThrough('small', 'media.invalid');
+
+        $this->assertNull($failure, '判定した住所へ繋いでいません');
+        $this->assertNotNull($file);
+
+        $file->discard();
     }
 
     /** **止めてはいけない側。** 上限内のものは普通に取れる */
@@ -139,7 +201,7 @@ final class RemoteFileLimitTest extends TestCase
      *
      * @return array{0: FetchedFile|null, 1: MediaFailure|null}
      */
-    private function fetchThrough(string $path): array
+    private function fetchThrough(string $path, string $host = '127.0.0.1'): array
     {
         config(['agentcms.uploads.max_kilobytes' => self::MAX_BYTES / 1024]);
 
@@ -156,7 +218,7 @@ final class RemoteFileLimitTest extends TestCase
             }
         }, allowPrivate: true);
 
-        return (new RemoteFile($guard))->fetch("http://127.0.0.1:{$this->port}/{$path}");
+        return (new RemoteFile($guard))->fetch("http://{$host}:{$this->port}/{$path}");
     }
 
     private function freePort(): int
