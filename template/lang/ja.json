@@ -15,6 +15,7 @@
     "The provided password was incorrect.": "パスワードが正しくありません。",
     "The provided two factor authentication code was invalid.": "二要素認証の確認コードが正しくありません。",
     "The provided two factor recovery code was invalid.": "二要素認証のリカバリーコードが正しくありません。",
+    "This passkey can no longer be used. Please remove it from your account and register a new one.": "このパスキーは使えなくなりました。今回はパスワードを使ってください。そのあと、アカウント設定の「セキュリティ」でこのパスキーを削除し、新しく登録してください。",
     "This password reset link will expire in :count minutes.": "この再設定リンクは :count 分で無効になります。",
     "Unable to register passkey. Please try again.": "パスキーを登録できませんでした。もう一度お試しください。",
     "Unable to register this passkey.": "このパスキーを登録できませんでした。",

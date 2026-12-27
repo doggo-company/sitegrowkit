@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Fortify\Features;
 use Tests\TestCase;
 
 /**
@@ -152,6 +154,29 @@ final class AuthLocalizationTest extends TestCase
             '二要素認証の確認コードが正しくありません。',
             $json['The provided two factor authentication code was invalid.'],
         );
+    }
+
+    /**
+     * パスキーの部品が返す文は、**部品のソースから拾って**訳があることを見る。
+     *
+     * 手で並べると、版上げで文が増えたときに英語のまま画面へ出る。
+     */
+    public function test_passkey_messages_from_the_package_are_localized(): void
+    {
+        $this->skipUnlessFortifyHas(Features::passkeys());
+
+        $json = json_decode((string) file_get_contents(lang_path('ja.json')), true, 16, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($json);
+
+        $messages = [];
+
+        foreach (File::allFiles(base_path('vendor/laravel/passkeys/src')) as $file) {
+            preg_match_all("/__\\('((?:[^'\\\\]|\\\\.)+)'/", $file->getContents(), $found);
+            $messages = [...$messages, ...array_map(stripslashes(...), $found[1])];
+        }
+
+        $this->assertNotEmpty($messages, '部品の文を拾えていません');
+        $this->assertSame([], array_values(array_diff(array_unique($messages), array_keys($json))), '訳の無い文があります');
     }
 
     /**
