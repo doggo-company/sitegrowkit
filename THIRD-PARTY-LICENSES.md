@@ -605,7 +605,7 @@ Kit 開発時のみ。利用者環境にはインストールされない。
 | --- | --- | --- | --- |
 | `@modelcontextprotocol/server` | 2.0.0 | MIT | 直接 |
 | `@modelcontextprotocol/core` | 2.0.0 | MIT | `@modelcontextprotocol/server` |
-| `zod` | 4.4.3 | MIT | 直接 / `@modelcontextprotocol/server` |
+| `zod` | 4.6.7 | MIT | 直接 / `@modelcontextprotocol/server` |
 | `commander` | 14.0.3 | MIT | 直接 |
 | `picocolors` | 1.1.1 | ISC | 直接 |
 | `node-html-parser` | 7.1.0 | MIT | 直接 |
