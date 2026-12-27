@@ -18,7 +18,7 @@ interface RemoteFiles
     /** 親フォルダも作る。途中で切れると**書きかけが残る**ので、公開中の名前へ直接書かない */
     public function write(string $path, string $bytes): void;
 
-    /** `$to` があっても、見えない瞬間を作らずに置き換える */
+    /** `$to` があっても、見えない瞬間を作らずに置き換える。`$to` の親フォルダが無ければ作る */
     public function replace(string $from, string $to): void;
 
     /** 無ければ何もしない */

@@ -49,7 +49,11 @@ final class LocalRemote implements RemoteFiles
 
     public function replace(string $from, string $to): void
     {
-        $this->step("replace {$to}", fn (): bool => rename($this->at($from), $this->at($to)));
+        $this->step("replace {$to}", function () use ($from, $to): bool {
+            (new Filesystem)->ensureDirectoryExists(dirname($this->at($to)));
+
+            return rename($this->at($from), $this->at($to));
+        });
     }
 
     public function delete(string $path): void
@@ -64,7 +68,11 @@ final class LocalRemote implements RemoteFiles
 
     public function readLink(string $link): ?string
     {
-        return $this->step("readLink {$link}", fn (): ?string => is_link($this->at($link)) ? (string) readlink($this->at($link)) : null);
+        return $this->step("readLink {$link}", fn (): ?string => match (true) {
+            is_link($this->at($link)) => (string) readlink($this->at($link)),
+            file_exists($this->at($link)) => throw new PublishFailed("{$link} が実物のフォルダかファイルです"),
+            default => null,
+        });
     }
 
     public function names(string $dir): array

@@ -92,6 +92,47 @@ final class SftpRemoteTest extends TestCase
         $this->assertStringContainsString('断られました', $this->failure($remote));
     }
 
+    public function test_a_file_that_was_not_read_to_the_end_is_refused(): void
+    {
+        $this->sftp->files['/srv/site/a.html'] = '12345';
+        $this->sftp->cutsReadsShort = true;
+
+        $this->expectException(PublishFailed::class);
+        $this->expectExceptionMessage('最後まで読めませんでした');
+        $this->remote()->read('a.html');
+    }
+
+    public function test_a_time_limit_under_one_second_is_refused(): void
+    {
+        $this->assertSame(1, $this->connection(timeout: 1)->timeoutSeconds);
+
+        // phpseclib は 0 を PHP の既定の待ち時間と読むので、書いた上限が効かない
+        $this->expectException(PublishFailed::class);
+        $this->expectExceptionMessage('待ち時間');
+        $this->connection(timeout: 0);
+    }
+
+    public function test_a_real_folder_where_the_link_goes_is_explained(): void
+    {
+        $this->sftp->dirs = ['/srv/site/current'];
+
+        $this->expectException(PublishFailed::class);
+        $this->expectExceptionMessage('current が、参照先（symlink）ではなく実物のフォルダ');
+        $this->remote()->readLink('current');
+    }
+
+    public function test_replacing_into_another_folder_makes_that_folder_first(): void
+    {
+        $remote = $this->remote();
+        $this->sftp->error = self::MISSING;
+        $remote->replace('incoming/a', 'public_html/price/index.html');
+
+        $this->assertSame([
+            'mkdir /srv/site/public_html/price',
+            'posix_rename /srv/site/incoming/a /srv/site/public_html/price/index.html',
+        ], array_slice($this->sftp->calls, -2));
+    }
+
     private function failure(SftpRemote $remote): string
     {
         try {

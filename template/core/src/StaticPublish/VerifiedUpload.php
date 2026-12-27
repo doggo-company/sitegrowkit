@@ -14,8 +14,11 @@ final class VerifiedUpload
 {
     public const PARTIAL_SUFFIX = '.sgk-part';
 
-    /** @return bool 送ったら true。同じ中身が既に在れば false */
-    public static function put(RemoteFiles $remote, string $path, string $bytes): bool
+    /**
+     * @param  string|null  $partial  仮の名前。省くと本来の名前の隣。公開フォルダへ直接置くときは、公開フォルダの外を渡す
+     * @return bool 送ったら true。同じ中身が既に在れば false
+     */
+    public static function put(RemoteFiles $remote, string $path, string $bytes, ?string $partial = null): bool
     {
         $current = $remote->read($path);
 
@@ -23,7 +26,7 @@ final class VerifiedUpload
             return false;
         }
 
-        $partial = $path.self::PARTIAL_SUFFIX;
+        $partial ??= $path.self::PARTIAL_SUFFIX;
         $remote->write($partial, $bytes);
 
         if (hash('sha256', $remote->read($partial) ?? '') !== hash('sha256', $bytes)) {
