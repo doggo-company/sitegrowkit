@@ -60,7 +60,7 @@ final class SftpRemote implements RemoteFiles
         $bytes = $this->run("読み取り {$path}", fn (): mixed => $this->sftp->get($this->at($path), false, 0, $size), missing: true);
 
         if (is_string($bytes) && strlen($bytes) !== $size) {
-            throw new PublishFailed("最後まで読めませんでした: {$path}");
+            throw new RemoteRefused("最後まで読めませんでした: {$path}");
         }
 
         return is_string($bytes) ? $bytes : null;
@@ -160,7 +160,7 @@ final class SftpRemote implements RemoteFiles
             return null;
         }
 
-        throw new PublishFailed("公開先で断られました（{$what}）");
+        throw new RemoteRefused("公開先で断られました（{$what}）");
     }
 
     /** @param callable(): mixed $operation */

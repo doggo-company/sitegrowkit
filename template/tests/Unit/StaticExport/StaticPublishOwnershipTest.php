@@ -238,7 +238,11 @@ final class StaticPublishOwnershipTest extends TestCase
         $this->assertRefused(fn () => $this->inPlace($new, overwrite: true), 'public_dir の記録が無い', '--confirm-public-dir');
         $this->assertSame($before, $this->tree());
 
-        $this->inPlace($new, confirm: true);
+        // どの公開フォルダの物かは分かっても、中身を人が直したかは分からない
+        $this->assertRefused(fn () => $this->inPlace($new, confirm: true), '中身が分からない', '--overwrite');
+        $this->assertSame($before, $this->tree());
+
+        $this->inPlace($new, overwrite: true, confirm: true);
         $public = $this->publicPaths(array_keys($this->tree()));
         $this->assertContains('memo.html', $public);
         $this->assertNotContains('guide/index.html', $public);
@@ -246,18 +250,73 @@ final class StaticPublishOwnershipTest extends TestCase
         $this->inPlace($this->package('third', ['price'])); // 次からは要らない
     }
 
-    public function test_in_place_takes_over_an_old_inventory_that_names_the_same_public_folder(): void
+    /** 前の形の一覧には中身が無く、人が直したページかどうかが分からない。黙って上書き・削除しない */
+    public function test_in_place_stops_when_an_old_inventory_cannot_tell_whose_page_it_is(): void
     {
         $this->inPlace($this->package('old'));
         $this->oldInventory(publicDir: 'public_html');
-        $new = $this->package('new', ['price']);
-        $this->cutBefore('replace public_html/price/index.html', $new); // 引き継ぎの途中で切れても続けられる
-        $this->inPlace($new);
+        $this->hand('public_html/price/index.html');
+        $this->hand('public_html/guide/index.html');
+        $before = $this->tree();
+        $new = $this->package('new', ['price']); // price は上書き、guide は削除になる
+
+        try {
+            $this->inPlace($new);
+            $this->fail('黙って進んだ');
+        } catch (PublishFailed $e) {
+            foreach (['price/index.html', 'guide/index.html', '--overwrite'] as $says) {
+                $this->assertStringContainsString($says, $e->getMessage());
+            }
+            $this->assertStringNotContainsString('_assets/', $e->getMessage()); // 名前が中身の hash なので、自分の物だと分かる
+        }
+        $this->assertSame($before, $this->tree());
+
+        $this->cutBefore('replace public_html/price/index.html', $new, overwrite: true);
+        $this->inPlace($new); // 1 回認めれば、途中で切れても続きは要らない
         $this->assertStringContainsString('new', (string) file_get_contents($this->root.'/public_html/price/index.html'));
+        $this->assertFileDoesNotExist($this->root.'/public_html/guide/index.html');
+    }
+
+    public function test_in_place_stops_when_an_image_in_an_old_inventory_was_changed(): void
+    {
+        $old = $this->package('old');
+        $this->inPlace($old);
+        $this->oldInventory(publicDir: 'public_html');
+        $this->hand('public_html/'.$this->image($old));
+        $before = $this->tree();
+
+        $this->assertRefused(fn () => $this->inPlace($old), '中身の変わった画像', $this->image($old));
+        $this->assertSame($before, $this->tree());
+    }
+
+    public function test_in_place_takes_over_an_old_inventory_without_a_flag_when_the_contents_are_known(): void
+    {
+        $old = $this->package('old');
+        $this->inPlace($old);
+        $this->oldInventory(publicDir: 'public_html');
+        $this->assertSame(0, $this->inPlace($old)->sent); // 公開中と同じ版なら、全部見分けが付く
+        $this->inPlace($this->package('new', ['price']));
         $this->assertFileDoesNotExist($this->root.'/public_html/guide/index.html');
 
         $this->oldInventory(publicDir: 'elsewhere');
-        $this->assertRefused(fn () => $this->inPlace($new, confirm: true), '違う public_dir', 'public_dir');
+        $this->assertRefused(fn () => $this->inPlace($old, overwrite: true, confirm: true), '違う public_dir', 'public_dir');
+    }
+
+    /** 断られただけで、つながっているなら、送りかけた本文を残さない。ほかの残りには触らない */
+    public function test_in_place_removes_what_it_was_sending_when_it_is_refused(): void
+    {
+        $this->inPlace($this->package('old'));
+        $other = '.sitegrowkit-static/incoming/'.str_repeat('a', 32);
+        $this->hand($other);
+        $refuses = new LocalRemote($this->root);
+        $refuses->refuse = 'replace public_html/price/index.html';
+        $corrupts = new LocalRemote($this->root);
+        $corrupts->corrupt = static fn (string $path, string $bytes): string => str_contains($bytes, '<html>') ? substr($bytes, 1) : $bytes;
+
+        foreach (['断られました' => $refuses, '一致しません' => $corrupts] as $says => $remote) {
+            $this->assertRefused(fn () => (new InPlacePublisher($remote, 'public_html'))->publish($this->package('new-'.md5($says))), $says, $says);
+            $this->assertSame([$other], array_values(preg_grep('#/incoming/#', array_keys($this->tree())) ?: []), $says);
+        }
     }
 
     public function test_switch_reports_a_release_that_only_has_an_old_record_and_cleans_up_after_it_is_removed(): void
@@ -289,16 +348,16 @@ final class StaticPublishOwnershipTest extends TestCase
     }
 
     /** `$operation` が届く前に切る */
-    private function cutBefore(string $operation, StaticPackage $package): void
+    private function cutBefore(string $operation, StaticPackage $package, bool $overwrite = false): void
     {
         $copy = new Filesystem;
         $copy->copyDirectory($this->root, $this->dir.'/probe');
         $probe = new LocalRemote($this->dir.'/probe');
-        (new InPlacePublisher($probe, 'public_html'))->publish($package);
+        (new InPlacePublisher($probe, 'public_html'))->publish($package, $overwrite);
         $copy->deleteDirectory($this->dir.'/probe');
         $at = array_search($operation, $probe->log, true);
         $this->assertIsInt($at, $operation);
-        $this->assertRefused(fn () => (new InPlacePublisher(new LocalRemote($this->root, $at + 1), 'public_html'))->publish($package), $operation);
+        $this->assertRefused(fn () => (new InPlacePublisher(new LocalRemote($this->root, $at + 1), 'public_html'))->publish($package, $overwrite), $operation);
     }
 
     /** 一覧を、パスだけを書いていた前の形に戻す */

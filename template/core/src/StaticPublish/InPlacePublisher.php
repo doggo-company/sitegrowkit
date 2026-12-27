@@ -23,7 +23,7 @@ use AgentCms\Core\StaticExport\StaticPath;
  * 送る前に一覧へ書くので、パスだけでは「置いた物」と「置く前に切れた所へ、人が置いた物」を分けられない。
  * 一覧は 1 つの公開フォルダの物なので、`public_dir` も書いておき、違えば何もせずに止まる。
  *
- * `Files` は、パス => 自分が置いた（置こうとした）中身の sha256。空は、前の形の一覧から引き継いだ物（中身が分からない）。
+ * `Files` は、パス => 自分が置いた（置こうとした）中身の sha256。
  *
  * @phpstan-type Files array<string, list<string>>
  */
@@ -44,17 +44,20 @@ final class InPlacePublisher
     }
 
     /**
-     * @param  bool  $overwriteUnknown  自分の物ではない、中身の違うファイルを上書きしてよい
+     * @param  bool  $overwriteUnknown  自分の物ではない・自分の物か分からない、中身の違うファイルを上書き（前の形の一覧にあれば削除も）してよい
      * @param  bool  $confirmPublicDir  `public_dir` の無い前の形の一覧を、今の `public_dir` の物として引き継いでよい
      */
     public function publish(StaticPackage $package, bool $overwriteUnknown = false, bool $confirmPublicDir = false): PublishResult
     {
-        ['files' => $recorded, 'live' => $live, 'old' => $old] = $this->inventory($confirmPublicDir);
+        ['files' => $recorded, 'live' => $live, 'oldPaths' => $oldPaths] = $this->inventory($confirmPublicDir);
+        if ($oldPaths !== []) {
+            $recorded = $this->identify($oldPaths, $package, $overwriteUnknown);
+        }
         $mine = $this->claim($package, $recorded, $overwriteUnknown);
 
-        if ($old) {
+        if ($oldPaths !== []) {
             // 前の形では、送りかけを公開フォルダの中に書いていた。新しい形で書く前に消す（切れたら、次もここから）
-            foreach (array_keys($recorded) as $path) {
+            foreach ($oldPaths as $path) {
                 $this->remote->delete($this->at($path).VerifiedUpload::PARTIAL_SUFFIX);
             }
         }
@@ -92,6 +95,41 @@ final class InPlacePublisher
     }
 
     /**
+     * 前の形の一覧（パスだけ）にある物の、今の中身を調べる。
+     *
+     * 自分が置いたままだと分かるのは、名前が中身の hash の物（画像・CSS）と、これから置く物と同じ中身の物だけ。
+     * ほかは、人が後から直したかもしれない。黙って上書き・削除せず、何も変えずに止まる。
+     *
+     * @param  list<string>  $paths
+     * @return Files 今ある物だけ
+     */
+    private function identify(array $paths, StaticPackage $package, bool $overwriteUnknown): array
+    {
+        $next = array_column($package->files, 'sha256', 'path');
+        [$files, $unknown] = [[], []];
+
+        foreach ($paths as $path) {
+            $bytes = $this->remote->read($this->at($path));
+
+            if ($bytes === null) {
+                continue;
+            }
+
+            $sha256 = hash('sha256', $bytes);
+            $files[$path] = [$sha256];
+            if (pathinfo($path, PATHINFO_FILENAME) !== substr($sha256, 0, 32) && $sha256 !== ($next[$path] ?? null)) {
+                $unknown[] = $path;
+            }
+        }
+
+        if ($unknown !== [] && ! $overwriteUnknown) {
+            throw new PublishFailed('公開先の一覧が前の形で中身の記録が無く、次のファイルを人が後から直したかどうか分かりません。何も変えていません。上書き・削除してよいと確かめてから、1 回だけ --overwrite を付けてください: '.implode(', ', $unknown));
+        }
+
+        return $files;
+    }
+
+    /**
      * これから置く物のうち、自分の物になる物。他人の物とぶつかれば、何も送らずに止まる。
      *
      * 中身がたまたま同じ、元からあるファイルは入れない（`$overwriteUnknown` でも）。入れると、後で自分の物として消してしまう。
@@ -107,10 +145,6 @@ final class InPlacePublisher
             $bytes = $this->remote->read($this->at($path));
             $existing = $bytes === null ? null : hash('sha256', $bytes);
             $known = $recorded[$path] ?? null;
-
-            if ($known === [] && $existing !== null) {
-                $known = [$existing]; // 前の形の一覧には中身が無い。今ある物を、自分が置いた物とみなす
-            }
 
             if ($existing !== null && ! in_array($existing, $known ?? [], true)) {
                 if ($existing === $sha256) {
@@ -149,7 +183,7 @@ final class InPlacePublisher
                 continue;
             }
 
-            if ($files[$path] !== [] && ! in_array(hash('sha256', $bytes), $files[$path], true)) {
+            if (! in_array(hash('sha256', $bytes), $files[$path], true)) {
                 $left[] = $path;
 
                 continue;
@@ -177,13 +211,13 @@ final class InPlacePublisher
         return self::INCOMING.'/'.substr(hash('sha256', $path), 0, 32);
     }
 
-    /** @return array{files: Files, live: list<string>, old: bool} 置いた物の全部と、最後に公開し終えた版の物 */
+    /** @return array{files: Files, live: list<string>, oldPaths: list<string>} 置いた物の全部（前の形なら、パスだけ）と、最後に公開し終えた版の物 */
     private function inventory(bool $confirmPublicDir): array
     {
         $json = $this->remote->read(self::INVENTORY);
 
         if ($json === null) {
-            return ['files' => [], 'live' => [], 'old' => false];
+            return ['files' => [], 'live' => [], 'oldPaths' => []];
         }
 
         $data = json_decode($json, true);
@@ -204,18 +238,18 @@ final class InPlacePublisher
         $live = self::safePaths($data['live'] ?? []);
 
         if ($old) {
-            return ['files' => array_fill_keys(self::safePaths($data['paths']), []), 'live' => $live, 'old' => true];
+            return ['files' => [], 'live' => $live, 'oldPaths' => self::safePaths($data['paths'])];
         }
 
         $files = [];
         foreach (array_combine(self::safePaths(array_keys($data['files'])), $data['files']) as $path => $hashes) {
-            if (! is_array($hashes) || array_filter($hashes, static fn (mixed $h): bool => ! is_string($h) || preg_match('/\A[0-9a-f]{64}\z/', $h) !== 1) !== []) {
+            if (! is_array($hashes) || $hashes === [] || array_filter($hashes, static fn (mixed $h): bool => ! is_string($h) || preg_match('/\A[0-9a-f]{64}\z/', $h) !== 1) !== []) {
                 throw new PublishFailed('公開先の一覧（inventory.json）を読めません');
             }
             $files[$path] = array_values($hashes);
         }
 
-        return ['files' => $files, 'live' => $live, 'old' => false];
+        return ['files' => $files, 'live' => $live, 'oldPaths' => []];
     }
 
     /**

@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use AgentCms\Core\StaticPublish\PublishFailed;
 use AgentCms\Core\StaticPublish\RemoteFiles;
+use AgentCms\Core\StaticPublish\RemoteRefused;
 use Closure;
 use Illuminate\Filesystem\Filesystem;
 
@@ -23,6 +24,9 @@ final class LocalRemote implements RemoteFiles
 
     /** 書き込みの中身を壊す（照合が効いているかの試験用） */
     public ?Closure $corrupt = null;
+
+    /** この操作だけを断る。接続は切れない（権限が無い・容量が無いとき） */
+    public ?string $refuse = null;
 
     private bool $closed = false;
 
@@ -98,6 +102,10 @@ final class LocalRemote implements RemoteFiles
         }
 
         $this->log[] = $what;
+
+        if ($what === $this->refuse) {
+            throw new RemoteRefused("断られました（{$what}）");
+        }
 
         if (++$this->operations !== $this->cutAt) {
             return $do();

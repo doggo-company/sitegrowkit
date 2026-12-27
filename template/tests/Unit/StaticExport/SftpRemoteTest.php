@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\StaticExport;
 
 use AgentCms\Core\StaticPublish\PublishFailed;
+use AgentCms\Core\StaticPublish\RemoteRefused;
 use AgentCms\Core\StaticPublish\SftpConnection;
 use AgentCms\Core\StaticPublish\SftpRemote;
 use phpseclib3\Crypt\EC;
@@ -131,6 +132,22 @@ final class SftpRemoteTest extends TestCase
             'mkdir /srv/site/public_html/price',
             'posix_rename /srv/site/incoming/a /srv/site/public_html/price/index.html',
         ], array_slice($this->sftp->calls, -2));
+    }
+
+    /** つながっているときだけ、呼ぶ側が片付けに進める。切れた相手へ片付けを送ると、もう一度待たされる */
+    public function test_only_a_refusal_on_a_live_connection_is_marked_as_refused(): void
+    {
+        $remote = $this->remote();
+        $this->sftp->error = 'NET_SFTP_STATUS_PERMISSION_DENIED: Permission denied';
+        foreach ([true, false] as $connected) {
+            $this->sftp->connected = $connected;
+            try {
+                $remote->read('none.html');
+                $this->fail('失敗しなかった');
+            } catch (PublishFailed $e) {
+                $this->assertSame($connected, $e instanceof RemoteRefused);
+            }
+        }
     }
 
     private function failure(SftpRemote $remote): string

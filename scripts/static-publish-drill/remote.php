@@ -10,7 +10,9 @@
  *
  * 接続先は環境変数だけで受け取り、記録にも書かない:
  *   REMOTE_HOST REMOTE_PORT REMOTE_USER REMOTE_FINGERPRINT REMOTE_AGENT（ssh-agent の socket）
- *   REMOTE_ROOT（この下の <名前>/ だけを使う） REMOTE_URL（REMOTE_ROOT の公開 URL） REMOTE_WORK（手元の作業場所）
+ *   REMOTE_ROOT（この下の <名前>/ だけを使う。**URL で開けない場所**） REMOTE_WORK（手元の作業場所）
+ *   REMOTE_URL（公開側の URL。<REMOTE_URL>/<名前>/current と /public_html で見る）
+ *     公開側の <名前>/ には、REMOTE_ROOT/<名前>/current（in-place は public_html）への symlink だけを先に置く
  */
 
 declare(strict_types=1);
