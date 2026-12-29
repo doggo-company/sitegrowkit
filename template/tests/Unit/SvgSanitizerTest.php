@@ -40,6 +40,20 @@ final class SvgSanitizerTest extends TestCase
             'external use' => [$svg('<use href="https://evil.example/x.svg#a"/>'), 'evil.example'],
             'external image' => [$svg('<image href="http://evil.example/x.png"/>'), 'evil.example'],
             'style with url' => [$svg('<rect width="10" height="10" style="background:url(http://evil.example/x)"/>'), 'evil.example'],
+            'local then external filter' => [$svg('<rect width="10" height="10" filter="url(#a) url(https://evil.example/x.svg#f)"/>'), 'evil.example'],
+            'external then local filter' => [$svg('<rect width="10" height="10" filter="url(https://evil.example/x.svg#f) url(#a)"/>'), 'evil.example'],
+            'local, external, local' => [$svg('<rect width="10" height="10" filter="url(#a) url(//evil.example/x.svg#f) url(#b)"/>'), 'evil.example'],
+            'external after local without space' => [$svg('<rect width="10" height="10" mask="url(#a),url(https://evil.example/m.png)"/>'), 'evil.example'],
+            'upper case and line break' => [$svg("<rect width=\"10\" height=\"10\" filter=\"url(#a) URL(\n'https://evil.example/x.svg#f')\"/>"), 'evil.example'],
+            'quoted external after local' => [$svg('<rect width="10" height="10" filter="url(#a) url(&quot;https://evil.example/x.svg#f&quot;)"/>'), 'evil.example'],
+            'relative file after local' => [$svg('<rect width="10" height="10" filter="url(#a) url(other.svg#f)"/>'), 'other.svg'],
+            'fragment-looking text inside external url' => [$svg('<rect width="10" height="10" fill="url(https://evil.example/x?url(#a)"/>'), 'evil.example'],
+            'css escaped function name' => [$svg('<rect width="10" height="10" fill="\\75 rl(https://evil.example/x.svg#f)"/>'), 'evil.example'],
+            'css escaped function name after local' => [$svg('<rect width="10" height="10" filter="url(#a) u\\72l(https://evil.example/x.svg#f)"/>'), 'evil.example'],
+            'css escape ended by CRLF' => [$svg('<rect width="10" height="10" fill="\\75&#13;&#10;rl(https://evil.example/x.svg#f)"/>'), 'evil.example'],
+            'space before the parenthesis' => [$svg('<rect width="10" height="10" fill="url (https://evil.example/x.svg#f)"/>'), 'evil.example'],
+            'image-set with a bare string' => [$svg('<rect width="10" height="10" mask="image-set(&quot;https://evil.example/m.png&quot; 1x)"/>'), 'evil.example'],
+            'src function' => [$svg('<rect width="10" height="10" mask="url(#a), src(&quot;https://evil.example/m.png&quot;)"/>'), 'evil.example'],
             'animate set handler' => [$svg('<set attributeName="onload" to="alert(1)"/>'), 'alert(1)'],
             'entity encoded javascript' => [$svg('<a href="java&#115;cript:alert(1)"><rect width="10" height="10"/></a>'), 'alert(1)'],
         ];
@@ -129,5 +143,50 @@ final class SvgSanitizerTest extends TestCase
 
         $this->assertStringContainsString('url(#g)', $result['content']);
         $this->assertStringContainsString('linearGradient', $result['content']);
+    }
+
+    /** @return array<string, array{string}> 描画ソフトが普通に書き出す属性（値はそのまま残ること） */
+    public static function harmlessAttributes(): array
+    {
+        return [
+            'one reference' => ['clip-path="url(#clip0_12_34)"'],
+            'several references' => ['filter="url(#a) url(#b)"'],
+            'reference and filter function' => ['filter="url(#a) blur(2px)"'],
+            'reference with fallback colour' => ['fill="url(#g) #fff"'],
+            'single quoted reference' => ['fill="url(\'#g\')"'],
+            'double quoted reference' => ['fill="url(&quot;#g&quot;)"'],
+            'spaces around the reference' => ['mask="url( #m )"'],
+            'upper case function name' => ['marker-end="URL(#arrow)"'],
+            'japanese id' => ['fill="url(#グラデーション_1)"'],
+            'dots and percent in id' => ['fill="url(#linear.grad-1%20a)"'],
+            'plain colour' => ['fill="rgb(10, 20, 30)"'],
+            'css escape without a reference' => ['font-family="\\FF2D\\FF33 Gothic"'],
+            'backslash in a label' => ['aria-label="C:\\logo"'],
+        ];
+    }
+
+    #[DataProvider('harmlessAttributes')]
+    public function test_harmless_attributes_are_kept_as_is(string $attribute): void
+    {
+        $result = $this->sanitizer->sanitize(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+            ."<rect width=\"10\" height=\"10\" {$attribute}/></svg>",
+        );
+
+        // saveXML は ASCII 以外を文字参照で書くことがあるため、戻してから比べる
+        $this->assertStringContainsString(
+            html_entity_decode($attribute, ENT_QUOTES | ENT_XML1),
+            html_entity_decode($result['content'], ENT_QUOTES | ENT_XML1),
+        );
+    }
+
+    public function test_only_the_unsafe_attribute_is_dropped(): void
+    {
+        $result = $this->sanitizer->sanitize(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+            .'<rect width="10" height="10" fill="url(#g)" filter="url(#a) url(https://evil.example/x.svg#f)"/></svg>',
+        );
+
+        $this->assertStringContainsString('<rect width="10" height="10" fill="url(#g)"/>', $result['content']);
     }
 }

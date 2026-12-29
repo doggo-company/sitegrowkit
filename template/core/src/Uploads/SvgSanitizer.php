@@ -221,12 +221,42 @@ final class SvgSanitizer
                 || str_starts_with($normalized, 'data:image/webp');
         }
 
-        // url(...) で外部を参照させない（filter / clip-path 等）
-        if (str_contains($normalized, 'url(') && ! str_contains($normalized, 'url(#')) {
+        return $this->referencesOnlyFragments($value);
+    }
+
+    /**
+     * 値の中の参照が、**すべて**同一文書内の `url(#id)` か（filter / clip-path / mask 等）。
+     *
+     * 属性値は CSS として読まれ、1 つの値に参照をいくつも並べられる。
+     * 安全な形を先に取り除き、参照を作る関数が 1 つでも残れば許可しない。
+     */
+    private function referencesOnlyFragments(string $value): bool
+    {
+        $reference = '/(?:url|src|image-set)[ \t\r\n\f]*\(/i';
+
+        // CSS のエスケープ（`\75 rl(` は `url(` と同じ）を戻した形でも関数を探す
+        $decoded = preg_replace_callback(
+            '/\\\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(.))/is',
+            static fn (array $m): string => isset($m[2]) ? $m[2] : (string) mb_chr((int) hexdec($m[1]), 'UTF-8'),
+            $value,
+        );
+
+        if ($decoded === null) {
             return false;
         }
 
-        return true;
+        if (preg_match($reference, $decoded) === 0) {
+            return true;
+        }
+
+        // 参照とエスケープが同居する値は、読み手によって解釈が割れるので許可しない
+        if (str_contains($value, '\\')) {
+            return false;
+        }
+
+        $rest = preg_replace('/url[ \t\r\n\f]*\([ \t\r\n\f]*(["\']?)#[^ \t\r\n\f"\'()]+\1[ \t\r\n\f]*\)/i', ' ', $value);
+
+        return $rest !== null && preg_match($reference, $rest) === 0;
     }
 
     /** width / height 属性、無ければ viewBox から寸法を取る */
