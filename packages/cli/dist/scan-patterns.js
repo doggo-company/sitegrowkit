@@ -36,6 +36,17 @@ export const ALLOWLIST = [
     /figd_(test|UNSAFE|LEAKED|SHOULD_NOT|abc123456789)/, // Figma テスト用ダミー token
 ];
 /**
+ * テキストに許可していない秘密情報の形が含まれるか（違反名の配列を返す）。
+ *
+ * **一致はすべて許可リストと照合する。** 最初の 1 件だけを見ると、
+ * 見本の値が先に在るファイルで、その後ろの本物を見逃す。
+ */
+export function findSecrets(content) {
+    return CONTENT_PATTERNS.filter(({ re }) => 
+    // 共有の RegExp に `g` は付けない（lastIndex が残り、次の呼び出しの結果が変わる）
+    [...content.matchAll(new RegExp(re.source, `${re.flags}g`))].some((m) => !ALLOWLIST.some((a) => a.test(m[0])))).map((p) => p.name);
+}
+/**
  * 未解決 placeholder の検出（Phase 7 RC2 Blocker 1 の一般化）。
  * ツールが書き込んだ「値を決めろ」系の文言や未置換トークンが
  * 配布物に残っていたら packaging を FAIL させる。

@@ -1,10 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CONTENT_PATTERNS, findSecrets } from "../src/scan-patterns.js";
 import {
   EXCLUDED_DIRS,
   collectScanSources,
@@ -175,5 +182,113 @@ describe("secret scan は Git が無くても実行できる", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/* ---------------------------------------------------------------- *
+ * 1 ファイルの中の一致を**すべて**許可リストと照合する
+ *
+ * 値はどれも試験のための作り物。鍵の形の文字列を source に置かないよう、組み立てて作る。
+ * ---------------------------------------------------------------- */
+const SAMPLE_ASSIGNMENT = `TURNSTILE_SECRET="1x${"0".repeat(31)}AA"`;
+const FAKE_ASSIGNMENT = `API_KEY="${"x".repeat(20)}"`;
+const SAMPLE_FIGMA = "figd_test12345678";
+const FAKE_FIGMA = `figd_${"X".repeat(16)}`;
+
+describe("findSecrets は 1 ファイルの全一致を見る", () => {
+  it.each([
+    ["見本 → 違反", `${SAMPLE_ASSIGNMENT}\n${FAKE_ASSIGNMENT}`],
+    ["違反 → 見本", `${FAKE_ASSIGNMENT}\n${SAMPLE_ASSIGNMENT}`],
+    [
+      "見本 → 見本 → 違反",
+      `${SAMPLE_ASSIGNMENT}\n${SAMPLE_ASSIGNMENT}\n${FAKE_ASSIGNMENT}`,
+    ],
+    ["同じ行に並ぶ", `${SAMPLE_ASSIGNMENT};${FAKE_ASSIGNMENT}`],
+  ])("代入の形: %s", (_label, content) => {
+    expect(findSecrets(content)).toEqual(["Generic secret assignment"]);
+  });
+
+  it("Figma token も同じ。何件あっても種類ごとに 1 回だけ報告する", () => {
+    expect(
+      findSecrets(`${SAMPLE_FIGMA}\n${FAKE_FIGMA}\n${FAKE_FIGMA}`),
+    ).toEqual(["Figma access token"]);
+  });
+
+  it("別の種類は、それぞれ報告する", () => {
+    expect(
+      findSecrets(
+        [SAMPLE_FIGMA, SAMPLE_ASSIGNMENT, FAKE_FIGMA, FAKE_ASSIGNMENT].join(
+          "\n",
+        ),
+      ),
+    ).toEqual(["Figma access token", "Generic secret assignment"]);
+  });
+
+  it("見本の値だけなら、いくつ並んでも断らない", () => {
+    expect(
+      findSecrets(
+        [
+          SAMPLE_ASSIGNMENT,
+          SAMPLE_ASSIGNMENT,
+          `APP_SECRET="base64:${"a".repeat(24)}"`,
+          SAMPLE_FIGMA,
+          "figd_UNSAFE_value",
+          "figd_***",
+          'API_KEY=""',
+          "PASSWORD=${DB_PASSWORD}",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("続けて呼んでも結果が変わらない（正規表現に状態を残さない）", () => {
+    for (let i = 0; i < 3; i += 1) {
+      expect(findSecrets(FAKE_FIGMA)).toEqual(["Figma access token"]);
+    }
+    expect(CONTENT_PATTERNS.every((p) => !p.re.global)).toBe(true);
+  });
+
+  it.each([true, false])(
+    "secret-scan の実行でも、見本の後ろの違反で止まる（git: %s）",
+    (withGit) => {
+      const dir = makeProject();
+      try {
+        writeFileSync(
+          join(dir, "app/Mixed.php"),
+          `<?php\n// ${SAMPLE_ASSIGNMENT}\n// ${FAKE_ASSIGNMENT}\n`,
+        );
+        writeFileSync(
+          join(dir, "app/Sample.php"),
+          `<?php\n// ${SAMPLE_ASSIGNMENT}\n// ${SAMPLE_FIGMA}\n`,
+        );
+        if (withGit) {
+          execFileSync("git", ["init", "-q"], { cwd: dir });
+          execFileSync("git", ["add", "-A"], { cwd: dir });
+        }
+        const result = runScan(dir, withGit);
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          "app/Mixed.php: Generic secret assignment",
+        );
+        expect(result.out).not.toContain("app/Sample.php");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  /*
+   * 梱包の本体は走らせると build も pack もするので、ここでは「同じ判断を使っている」ことを見る。
+   * 照合を各自で書くと、片方だけ最初の 1 件しか見ない形に戻り得る。
+   */
+  it("配布物の梱包検査も findSecrets で判断し、結果を違反に足す", () => {
+    const source = readFileSync(
+      resolve(here, "../../../scripts/package-release.mjs"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /for \(const name of findSecrets\(content\)\) \{\s*found\.push\(/,
+    );
+    expect(source).not.toMatch(/\b(CONTENT_PATTERNS|ALLOWLIST)\b/);
   });
 });

@@ -111,7 +111,7 @@ execFileSync(
 ok("template/.agentcms は canonical と同期しています");
 
 // スキャンパターンは CLI と単一情報源（build 済み dist から読み込む）
-const { ALLOWLIST, CONTENT_PATTERNS, PLACEHOLDER_PATTERNS } = await import(
+const { findSecrets, PLACEHOLDER_PATTERNS } = await import(
   join(repoRoot, "packages/cli/dist/scan-patterns.js")
 );
 
@@ -294,11 +294,8 @@ const scanTree = (rootDir, relFiles) => {
     if (f === "dist/scan-patterns.js") continue;
     if (!TEXT_EXT.test(f) && !f.endsWith(".gitignore")) continue;
     const content = readFileSync(join(rootDir, f), "utf8");
-    for (const s of CONTENT_PATTERNS) {
-      const m = content.match(s.re);
-      if (m && !ALLOWLIST.some((a) => a.test(m[0]))) {
-        found.push(`${f}: ${s.name} を検出`);
-      }
+    for (const name of findSecrets(content)) {
+      found.push(`${f}: ${name} を検出`);
     }
     for (const s of PLACEHOLDER_PATTERNS) {
       if (s.re.test(content))

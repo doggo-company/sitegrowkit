@@ -7,11 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 
-import {
-  ALLOWLIST,
-  CONTENT_PATTERNS,
-  FORBIDDEN_FILES,
-} from "./scan-patterns.js";
+import { FORBIDDEN_FILES, findSecrets } from "./scan-patterns.js";
 import { collectScanSources } from "./scan-sources.js";
 
 const TEXT_EXT =
@@ -38,11 +34,8 @@ function main(): number {
     } catch {
       continue;
     }
-    for (const { name, re } of CONTENT_PATTERNS) {
-      const m = content.match(re);
-      if (m && !ALLOWLIST.some((a) => a.test(m[0]))) {
-        violations.push(`${f}: ${name} らしき文字列を検出`);
-      }
+    for (const name of findSecrets(content)) {
+      violations.push(`${f}: ${name} らしき文字列を検出`);
     }
   }
 
