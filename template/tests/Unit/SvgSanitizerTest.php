@@ -54,6 +54,11 @@ final class SvgSanitizerTest extends TestCase
             'space before the parenthesis' => [$svg('<rect width="10" height="10" fill="url (https://evil.example/x.svg#f)"/>'), 'evil.example'],
             'image-set with a bare string' => [$svg('<rect width="10" height="10" mask="image-set(&quot;https://evil.example/m.png&quot; 1x)"/>'), 'evil.example'],
             'src function' => [$svg('<rect width="10" height="10" mask="url(#a), src(&quot;https://evil.example/m.png&quot;)"/>'), 'evil.example'],
+            'image function with a bare string' => [$svg('<rect width="10" height="10" mask="image(&quot;https://evil.example/m.png&quot;)"/>'), 'evil.example'],
+            'cross-fade with a bare string' => [$svg('<rect width="10" height="10" mask="url(#a), cross-fade(&quot;https://evil.example/m.png&quot;, #fff)"/>'), 'evil.example'],
+            'unclosed quote in a reference' => [$svg('<rect width="10" height="10" fill="url(&quot;#a)"/>'), 'url('],
+            'mismatched quotes in a reference' => [$svg('<rect width="10" height="10" fill="url(&quot;#a\')"/>'), 'url('],
+            'script scheme in a label' => [$svg('<rect width="10" height="10" aria-label="javascript:alert(1)"/>'), 'javascript:'],
             'animate set handler' => [$svg('<set attributeName="onload" to="alert(1)"/>'), 'alert(1)'],
             'entity encoded javascript' => [$svg('<a href="java&#115;cript:alert(1)"><rect width="10" height="10"/></a>'), 'alert(1)'],
         ];
@@ -161,6 +166,7 @@ final class SvgSanitizerTest extends TestCase
             'dots and percent in id' => ['fill="url(#linear.grad-1%20a)"'],
             'plain colour' => ['fill="rgb(10, 20, 30)"'],
             'css escape without a reference' => ['font-family="\\FF2D\\FF33 Gothic"'],
+            'function-like words in a label' => ['aria-label="icon src (old), image (2)"'],
             'backslash in a label' => ['aria-label="C:\\logo"'],
         ];
     }

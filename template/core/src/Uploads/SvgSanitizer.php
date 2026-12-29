@@ -221,7 +221,8 @@ final class SvgSanitizer
                 || str_starts_with($normalized, 'data:image/webp');
         }
 
-        return $this->referencesOnlyFragments($value);
+        // aria-label は読み上げの文で、CSS としては読まれない（`src (old)` のような説明文を落とさない）
+        return strtolower($name) === 'aria-label' || $this->referencesOnlyFragments($value);
     }
 
     /**
@@ -232,7 +233,7 @@ final class SvgSanitizer
      */
     private function referencesOnlyFragments(string $value): bool
     {
-        $reference = '/(?:url|src|image-set)[ \t\r\n\f]*\(/i';
+        $reference = '/(?:url|src|image|image-set|cross-fade)[ \t\r\n\f]*\(/i';
 
         // CSS のエスケープ（`\75 rl(` は `url(` と同じ）を戻した形でも関数を探す
         $decoded = preg_replace_callback(
