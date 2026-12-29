@@ -50,6 +50,27 @@ describe("フォルダ名の候補", () => {
     }
   });
 
+  it("使えない名前（予約名）は候補に出さず my-site にする", async () => {
+    for (const siteName of ["CON", "Nul", "COM1", "Vendor"]) {
+      const name = suggestProjectName(siteName);
+      expect(name, siteName).toBe("my-site");
+      expect(validateProjectName(name), siteName).toBeNull();
+    }
+    expect(suggestProjectName("Vendor", (n) => n === "my-site")).toBe(
+      "my-site-2",
+    );
+    // 予約名を含むだけの名前は、これまでどおり
+    expect(suggestProjectName("Vendor Shop")).toBe("vendor-shop");
+
+    // 画面が使う入口（漢字も読むほう）も同じ
+    const { suggestProjectNameByReading } = await import(
+      "../src/wizard/validate.js"
+    );
+    expect(
+      await suggestProjectNameByReading("Vendor", undefined, async () => "vendor"),
+    ).toBe("my-site");
+  });
+
   it("促音・長音", () => {
     expect(romanizeKana("ちょっと")).toBe("chotto");
     expect(romanizeKana("コーヒー")).toBe("kohi");
