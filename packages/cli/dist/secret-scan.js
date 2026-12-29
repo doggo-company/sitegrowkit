@@ -6,9 +6,8 @@
  * 対象ファイルの列挙は scan-sources.ts（Git の有無で mode が変わる）。
  */
 import { readFileSync } from "node:fs";
-import { FORBIDDEN_FILES, findSecrets } from "./scan-patterns.js";
+import { FORBIDDEN_FILES, findSecrets, isScannedFile } from "./scan-patterns.js";
 import { collectScanSources } from "./scan-sources.js";
-const TEXT_EXT = /\.(php|ts|js|vue|json|yml|yaml|md|env|blade\.php|css|html|xml|ini|conf)$/;
 function main() {
     const sources = collectScanSources();
     const violations = [];
@@ -20,7 +19,7 @@ function main() {
                 : `${f}: 秘密情報ファイルがプロジェクト内にあります`);
             continue;
         }
-        if (!TEXT_EXT.test(f))
+        if (!isScannedFile(f))
             continue;
         let content;
         try {

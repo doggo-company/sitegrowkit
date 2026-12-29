@@ -7,11 +7,8 @@
  */
 import { readFileSync } from "node:fs";
 
-import { FORBIDDEN_FILES, findSecrets } from "./scan-patterns.js";
+import { FORBIDDEN_FILES, findSecrets, isScannedFile } from "./scan-patterns.js";
 import { collectScanSources } from "./scan-sources.js";
-
-const TEXT_EXT =
-  /\.(php|ts|js|vue|json|yml|yaml|md|env|blade\.php|css|html|xml|ini|conf)$/;
 
 function main(): number {
   const sources = collectScanSources();
@@ -27,7 +24,7 @@ function main(): number {
       );
       continue;
     }
-    if (!TEXT_EXT.test(f)) continue;
+    if (!isScannedFile(f)) continue;
     let content: string;
     try {
       content = readFileSync(f, "utf8");

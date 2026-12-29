@@ -11,7 +11,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CONTENT_PATTERNS, findSecrets } from "../src/scan-patterns.js";
+import {
+  CONTENT_PATTERNS,
+  findSecrets,
+  isScannedFile,
+} from "../src/scan-patterns.js";
 import {
   EXCLUDED_DIRS,
   collectScanSources,
@@ -290,5 +294,116 @@ describe("findSecrets は 1 ファイルの全一致を見る", () => {
       /for \(const name of findSecrets\(content\)\) \{\s*found\.push\(/,
     );
     expect(source).not.toMatch(/\b(CONTENT_PATTERNS|ALLOWLIST)\b/);
+    expect(source).toMatch(/if \(!isScannedFile\(f\)\) continue;/);
   });
+});
+
+/* 見本の値は、値の全体が見本のときだけ許す */
+const SAMPLE_TURNSTILE = `1x${"0".repeat(31)}AA`;
+const FAKE_VALUE = "Zq7".repeat(8);
+
+describe("許可リストは値の全体と照合する", () => {
+  it.each([
+    ["見本の後ろに - でつなぐ", `API_KEY="${SAMPLE_TURNSTILE}-${FAKE_VALUE}"`],
+    ["見本の後ろに _ でつなぐ", `API_KEY="${SAMPLE_TURNSTILE}_${FAKE_VALUE}"`],
+    ["見本の前につなぐ", `API_KEY="${FAKE_VALUE}${SAMPLE_TURNSTILE}"`],
+    ["値の途中に base64:", `API_KEY="${FAKE_VALUE}base64:${FAKE_VALUE}"`],
+    ["base64: の後ろに別の文字", `API_KEY="base64:${FAKE_VALUE}-${FAKE_VALUE}"`],
+    ["本物の鍵と同じ形の base64:", `API_KEY="base64:${FAKE_VALUE}=="`],
+    ["値の途中に Figma の見本", `API_KEY="${FAKE_VALUE}figd_test1"`],
+    ["既定値の付いた変数", `API_KEY="\${KEY:-${FAKE_VALUE}}"`],
+  ])("代入: %s", (_label, content) => {
+    expect(findSecrets(content)).toContain("Generic secret assignment");
+  });
+
+  it.each([`${SAMPLE_FIGMA}-${FAKE_VALUE}`, `figd_test${FAKE_VALUE}`])(
+    "Figma: 見本に似ているだけの値は断る（%s）",
+    (content) => {
+      expect(findSecrets(content)).toEqual(["Figma access token"]);
+    },
+  );
+});
+
+describe("引用符なしの代入・JSON の形・暗号化した秘密鍵", () => {
+  it.each([
+    ["env", `DB_PASSWORD=${FAKE_VALUE}`],
+    ["行の途中の行", `A=1\nAPI_KEY=${FAKE_VALUE}\nB=2`],
+    ["CRLF", `API_KEY=${FAKE_VALUE}\r\nB=2`],
+    ["後ろに注釈", `API_KEY=${FAKE_VALUE} # note`],
+    ["export", `export AWS_SECRET_ACCESS_KEY=${FAKE_VALUE}`],
+    ["Dockerfile", `ENV APP_SECRET=${FAKE_VALUE}`],
+    ["compose の一覧", `    - DB_PASSWORD=${FAKE_VALUE}`],
+    ["注釈にした行", `# API_KEY=${FAKE_VALUE}`],
+    ["JSON", `{"password": "${FAKE_VALUE}"}`],
+    ["JSON（名前の一部）", `{"stripe_secret_key":"${FAKE_VALUE}"}`],
+    ["記入例の後ろの本物", `API_KEY=your-api-key-here\nAPI_KEY=${FAKE_VALUE}`],
+    ["記入例につないだ値", `API_KEY=your-api-key-${FAKE_VALUE}`],
+  ])("%s を見つける", (_label, content) => {
+    expect(findSecrets(content)).toEqual(["Generic secret assignment"]);
+  });
+
+  it.each(["ENCRYPTED ", "DSA ", ""])("%s秘密鍵を見つける", (kind) => {
+    expect(findSecrets(`-----BEGIN ${kind}PRIVATE KEY-----`)).toEqual([
+      "Private key block",
+    ]);
+  });
+
+  it.each([
+    ["空の値", "API_KEY=\nDB_PASSWORD="],
+    ["短い値", "DB_PASSWORD=password"],
+    ["見本の値", `TURNSTILE_SECRET_KEY=${SAMPLE_TURNSTILE}`],
+    ["記入例", "API_KEY=your-api-key-here\nSECRET_KEY=sk_test_your_secret_key"],
+    ["変数", 'API_KEY="${SOME_LONG_API_KEY}"\nDB_PASSWORD=${SOME_LONG_PASSWORD}'],
+    ["空の既定値の変数", 'API_KEY="${SOME_LONG_API_KEY:-}"'],
+    ["コマンドの結果", "DB_PASSWORD=$(openssl rand -hex 32)"],
+    ["TOML の env()", 'secret = "env(SUPABASE_AUTH_SECRET)"'],
+    ["コードの式", "password=form.password.value.trim"],
+    ["JSON の翻訳文", '{"password": "パスワードは十六文字以上で入れてください。"}'],
+    ["JSON の短い値", '{"password": "string"}'],
+    ["公開鍵", "-----BEGIN PUBLIC KEY-----"],
+  ])("%s は断らない", (_label, content) => {
+    expect(findSecrets(content)).toEqual([]);
+  });
+});
+
+describe("中身を見るファイル", () => {
+  it.each([
+    "a.php",
+    "a.blade.php",
+    "scripts/a.mjs",
+    "a.cjs",
+    "a.tsx",
+    "deploy.sh",
+    "notes.txt",
+    ".env.example",
+    "stubs/.gitignore.dist",
+    "docker/php/Dockerfile",
+    ".npmrc",
+    "config.toml",
+    "setup.ps1",
+  ])("%s は見る", (path) => {
+    expect(isScannedFile(path)).toBe(true);
+  });
+
+  it.each(["a.png", "a.woff2", "pnpm-lock.lock", "a.sqlite.gz", "LICENSE"])(
+    "%s は見ない",
+    (path) => {
+      expect(isScannedFile(path)).toBe(false);
+    },
+  );
+
+  it.each(["a.mjs", "deploy.sh", "notes.txt", ".env.example"])(
+    "secret-scan の実行で %s の値を見つける",
+    (name) => {
+      const dir = makeProject();
+      try {
+        writeFileSync(join(dir, name), `API_KEY=${FAKE_VALUE}\n`);
+        const result = runScan(dir, false);
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(`${name}: Generic secret assignment`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
