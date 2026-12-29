@@ -221,8 +221,9 @@ final class SvgSanitizer
                 || str_starts_with($normalized, 'data:image/webp');
         }
 
-        // aria-label は読み上げの文で、CSS としては読まれない（`src (old)` のような説明文を落とさない）
-        return strtolower($name) === 'aria-label' || $this->referencesOnlyFragments($value);
+        // 名前と読み上げの文は、CSS としては読まれない。`image (1)` のような id を落とすと、`#` で呼ぶ側が切れる
+        return in_array(strtolower($name), ['id', 'class', 'aria-label'], true)
+            || $this->referencesOnlyFragments($value);
     }
 
     /**

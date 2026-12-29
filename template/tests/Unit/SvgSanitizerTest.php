@@ -59,6 +59,7 @@ final class SvgSanitizerTest extends TestCase
             'unclosed quote in a reference' => [$svg('<rect width="10" height="10" fill="url(&quot;#a)"/>'), 'url('],
             'mismatched quotes in a reference' => [$svg('<rect width="10" height="10" fill="url(&quot;#a\')"/>'), 'url('],
             'script scheme in a label' => [$svg('<rect width="10" height="10" aria-label="javascript:alert(1)"/>'), 'javascript:'],
+            'script scheme in an id' => [$svg('<rect id="javascript:alert(1)" width="10" height="10"/>'), 'javascript:'],
             'animate set handler' => [$svg('<set attributeName="onload" to="alert(1)"/>'), 'alert(1)'],
             'entity encoded javascript' => [$svg('<a href="java&#115;cript:alert(1)"><rect width="10" height="10"/></a>'), 'alert(1)'],
         ];
@@ -167,6 +168,9 @@ final class SvgSanitizerTest extends TestCase
             'plain colour' => ['fill="rgb(10, 20, 30)"'],
             'css escape without a reference' => ['font-family="\\FF2D\\FF33 Gothic"'],
             'function-like words in a label' => ['aria-label="icon src (old), image (2)"'],
+            'copied layer name in an id' => ['id="image (1)"'],
+            'function-like word in an id' => ['id="url(1)"'],
+            'copied layer name in a class' => ['class="image (2) src (old)"'],
             'backslash in a label' => ['aria-label="C:\\logo"'],
         ];
     }
@@ -184,6 +188,17 @@ final class SvgSanitizerTest extends TestCase
             html_entity_decode($attribute, ENT_QUOTES | ENT_XML1),
             html_entity_decode($result['content'], ENT_QUOTES | ENT_XML1),
         );
+    }
+
+    public function test_a_reference_to_a_copied_layer_name_still_has_its_target(): void
+    {
+        $result = $this->sanitizer->sanitize(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+            .'<defs><path id="image (1)" d="M0 0h10v10z"/></defs><use href="#image (1)"/></svg>',
+        );
+
+        $this->assertStringContainsString('id="image (1)"', $result['content']);
+        $this->assertStringContainsString('href="#image (1)"', $result['content']);
     }
 
     public function test_only_the_unsafe_attribute_is_dropped(): void
