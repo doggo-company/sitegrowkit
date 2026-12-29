@@ -195,7 +195,7 @@ describe("secret scan は Git が無くても実行できる", () => {
  * 値はどれも試験のための作り物。鍵の形の文字列を source に置かないよう、組み立てて作る。
  * ---------------------------------------------------------------- */
 const SAMPLE_ASSIGNMENT = `TURNSTILE_SECRET="1x${"0".repeat(31)}AA"`;
-const FAKE_ASSIGNMENT = `API_KEY="${"x".repeat(20)}"`;
+const FAKE_ASSIGNMENT = `API_KEY="${"Zq7".repeat(8)}"`;
 const SAMPLE_FIGMA = "figd_test12345678";
 const FAKE_FIGMA = `figd_${"X".repeat(16)}`;
 
@@ -363,6 +363,144 @@ describe("引用符なしの代入・JSON の形・暗号化した秘密鍵", ()
     ["公開鍵", "-----BEGIN PUBLIC KEY-----"],
   ])("%s は断らない", (_label, content) => {
     expect(findSecrets(content)).toEqual([]);
+  });
+});
+
+/*
+ * 記入例と、秘密ではない値（ファイルの場所・翻訳の鍵・入力の決まり）。
+ * どの書き方（引用符なし・引用符つき・JSON）でも同じに扱う。
+ */
+const forms = (value: string): string[] => [
+  `API_KEY=${value}`,
+  `API_KEY="${value}"`,
+  `{"password": "${value}"}`,
+];
+
+describe("記入例と、秘密ではない値は断らない", () => {
+  it.each([
+    "your-api-key-here",
+    "YOUR_API_KEY_HERE",
+    "your_api_key_here",
+    "Your-Api-Key-Here",
+    "yourSecretKeyHere",
+    "yourpasswordhere",
+    "your-api-key-123",
+    "your-api-key-xxxx",
+    "your-cloudflare-api-token",
+    "YOUR_CLOUDFLARE_API_TOKEN",
+    "my-secret-api-key-here",
+    "MY_SECRET_API_KEY_HERE",
+    "insert-your-key-here",
+    "ENTER_YOUR_PASSWORD_HERE",
+    "stripe-secret-key-here",
+    "replace-with-your-key",
+    "REPLACE_WITH_YOUR_KEY",
+    "change-this-password",
+    "changeme-changeme",
+    "CHANGEMECHANGEME",
+    "example-password-1234",
+    "test-secret-key-example",
+    "sk-ant-your-key-here",
+    "sk_test_your_secret_key",
+    "sk-proj-xxxxxxxxxxxxxxxx",
+    "x".repeat(20),
+    "X".repeat(32),
+    "XXXX-XXXX-XXXX-XXXX",
+    "*".repeat(16),
+    "0".repeat(32),
+    "/run/secrets/db_password",
+    "/var/run/secrets/app/db-password.txt",
+    "./secrets/db_password.txt",
+    "../config/secrets/app.key",
+  ])("%s", (value) => {
+    for (const content of forms(value)) expect(findSecrets(content)).toEqual([]);
+  });
+
+  it.each([
+    "MYSQL_ROOT_PASSWORD=/run/secrets/db_password",
+    "SECRET_KEY=file:/run/secrets/app_key",
+    '{"password": "auth.password.placeholder"}',
+    '{"password": "settings.security.passwordLabel"}',
+    '{"api_key": "form.fields.api_key.help"}',
+    '{"password": "required|string|min:12"}',
+    '{"password": "nullable|string|min:12|confirmed"}',
+    '{"password": "required_without:token"}',
+    '{"password": "current_password:web"}',
+    '{"password": "<your-password-here>"}',
+    '{"api_key": "[YOUR_API_KEY_HERE]"}',
+    '{"secret": "STRIPE_SECRET_KEY"}',
+    '{"password": "\\u30d1\\u30b9\\u30ef\\u30fc\\u30c9"}',
+    '{"password": "\\u30d1\\u30b9\\u306f12\\u6587\\u5b57"}',
+  ])("%s", (content) => {
+    expect(findSecrets(content)).toEqual([]);
+  });
+
+  it("長い値を渡しても、すぐに返る", () => {
+    const started = performance.now();
+    for (const unit of ["your-", "change", "/run", "auth.", "x-", "required|", "\\u30d1"]) {
+      findSecrets(forms(`${unit.repeat(100_000)}!`).join("\n"));
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+/* 値はどれも作り物。記入例に似せた物・よくある鍵の形・人が付けた合言葉 */
+describe("本物に近い値は、これまでどおり止める", () => {
+  it.each([
+    "f3a91c07be5d42689a0b7e1d3c58f624", // 16 進 32 桁
+    "9f1c2b7e-4a3d-4c8e-b1f0-6d2a7c9e5b34", // UUID
+    "KRSXG5CTMVRXEZLUKN2XAZLS", // 英大文字と数字
+    "qhzvkwtrbnxmpdlgsyjc", // 英小文字だけ
+    "QHZVKWTRBNXMPDLGSYJC", // 英大文字だけ
+    "8305172946180357", // 数字だけ
+    "wJ4rXq/T9bNe7KfMpEnG/hPxRfiCYzQ1sVkLmDo8", // AWS の秘密の鍵の形
+    "/Zq7bNe7KfMpEnG/hPxRfiCYzQ1sVkLmDo8=", // `/` で始まる base64
+    "/qhzvkwtr8bn3xm/pdlg5syjc", // `/` で始まる英小文字と数字
+    "re_Qh7ZvK2w_TrB9nXmPdLgSyJc4", // サービスの鍵の形
+    "sk-proj-Qh7ZvK2wTrB9nXmPdLgS",
+    "sk_test_Qh7ZvK2wTrB9nXmPdLgS",
+    "whsec_Qh7ZvK2wTrB9nXmPdLgS",
+    "xs_Qh7ZvK2wTrB9nXmPdLgS",
+    "SG.Qh7ZvK2wTrB9.nXmPdLgSyJc4",
+    "eyJhbGciOiJub25lIn0.eyJhIjoxfQ.Qh7ZvK2wTrB9",
+    "correct-horse-battery-staple", // 語を並べた合言葉
+    "correct.horse.battery.staple",
+    "Summer2026!Sunshine",
+    "Tokyo-Shibuya-2026",
+    "my-dog-pochi-2019",
+    "super-secret-password",
+    "my-secret-password", // 記入例の語が無い
+    "correct-horse-battery-here", // 記入例の語が混ざった合言葉
+    "changeme-2026-prod",
+    "your-api-key-Qh7ZvK2wTrB9nXmP", // 記入例につないだ値
+    "YOUR_API_KEY_QH7ZVK2WTRB9NXMP",
+    "your-f3a91c07be5d42689a0b7e1d",
+    "your-qhzvkwtrbnxmpdlgsyjc",
+    "yourQhZvKwTrBnXmPdLg",
+    "my-secret-Qh7ZvK2wTrB9nXmP",
+    "Qh7ZvK2wTrB9nXmP-here",
+    "xxxxxxxxQh7ZvK2wTrB9",
+    "XXXX-XXXX-QH7Z-VK2W",
+    "/run/secrets/Qh7ZvK2wTrB9nXmP",
+    "auth.password.Qh7ZvK2wTrB9",
+    "required|Qh7ZvK2wTrB9nXmP",
+    "required|string|min:Qh7ZvK2wTrB9nXmP",
+    "QH7ZVK2WTRB9_SECRET_KEY",
+    "\\u0051\\u0068\\u0037\\u005a\\u0076",
+  ])("%s", (value) => {
+    for (const content of forms(value)) {
+      // 引用符なしの形は `;` や `|` などを含む値の途中で切れないことも、この照合で分かる
+      expect(findSecrets(content)).toEqual(["Generic secret assignment"]);
+    }
+  });
+
+  it("記入例が先に在っても、後ろの本物を見つける", () => {
+    const examples = forms("YOUR_API_KEY_HERE").join("\n");
+    for (const content of forms("Qh7ZvK2wTrB9nXmPdLgS")) {
+      expect(findSecrets(`${examples}\n${content}`)).toEqual([
+        "Generic secret assignment",
+      ]);
+    }
   });
 });
 
