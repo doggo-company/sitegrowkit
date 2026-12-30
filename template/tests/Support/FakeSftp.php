@@ -19,6 +19,12 @@ final class FakeSftp extends SFTP
     /** @var array<string, string> 絶対パス => 中身 */
     public array $files = [];
 
+    /** 読み取りで、大きさの確認より短い中身を返す */
+    public bool $cutsReadsShort = false;
+
+    /** @var list<string> 実物のフォルダ（絶対パス） */
+    public array $dirs = [];
+
     /** @var list<string> */
     public array $calls = [];
 
@@ -61,7 +67,33 @@ final class FakeSftp extends SFTP
     {
         $this->calls[] = "get {$remote_file} {$length}";
 
-        return $this->files[$remote_file] ?? false;
+        $bytes = $this->files[$remote_file] ?? false;
+
+        return $this->cutsReadsShort && is_string($bytes) ? substr($bytes, 0, -1) : $bytes;
+    }
+
+    public function lstat($filename)
+    {
+        return in_array($filename, $this->dirs, true) ? ['size' => 0, 'type' => 2] : false; // 2 = フォルダ
+    }
+
+    public function readlink($link)
+    {
+        return false;
+    }
+
+    public function mkdir($dir, $mode = -1, $recursive = false)
+    {
+        $this->calls[] = "mkdir {$dir}";
+
+        return true;
+    }
+
+    public function posix_rename($oldname, $newname)
+    {
+        $this->calls[] = "posix_rename {$oldname} {$newname}";
+
+        return true;
     }
 
     public function isConnected($level = 0)

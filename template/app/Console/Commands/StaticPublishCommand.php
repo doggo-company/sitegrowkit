@@ -24,7 +24,8 @@ final class StaticPublishCommand extends Command
     protected $signature = 'agentcms:static-publish
         {dir : agentcms:static-export が作った版のフォルダ}
         {--mode= : switch（版のフォルダごと切り替え）/ in-place（画像→HTML→削除の順送り）}
-        {--overwrite : in-place で、この仕組みで置いていない同名ファイルを上書きしてよい}';
+        {--overwrite : in-place で、この仕組みで置いていない・置いた後に中身が変わった・前の形の一覧で見分けが付かないファイルを、上書き（見分けが付かない物は削除も）してよい}
+        {--confirm-public-dir : in-place で、public_dir の記録が無い前の形の一覧を、今の public_dir の物として引き継ぐ}';
 
     protected $description = 'Publish an exported static package over SFTP';
 
@@ -56,7 +57,7 @@ final class StaticPublishCommand extends Command
             $result = $mode === 'switch'
                 ? (new SwitchedReleasePublisher($remote))->publish($package)
                 : (new InPlacePublisher($remote, (string) config('agentcms.static.sftp.public_dir')))
-                    ->publish($package, (bool) $this->option('overwrite'));
+                    ->publish($package, (bool) $this->option('overwrite'), (bool) $this->option('confirm-public-dir'));
         } catch (PublishFailed|StaticExportFailed $e) {
             $this->components->error($e->getMessage());
 

@@ -14,8 +14,11 @@ final class VerifiedUpload
 {
     public const PARTIAL_SUFFIX = '.sgk-part';
 
-    /** @return bool 送ったら true。同じ中身が既に在れば false */
-    public static function put(RemoteFiles $remote, string $path, string $bytes): bool
+    /**
+     * @param  string|null  $partial  仮の名前。省くと本来の名前の隣。公開フォルダへ直接置くときは、公開フォルダの外を渡す
+     * @return bool 送ったら true。同じ中身が既に在れば false
+     */
+    public static function put(RemoteFiles $remote, string $path, string $bytes, ?string $partial = null): bool
     {
         $current = $remote->read($path);
 
@@ -23,14 +26,26 @@ final class VerifiedUpload
             return false;
         }
 
-        $partial = $path.self::PARTIAL_SUFFIX;
-        $remote->write($partial, $bytes);
+        $partial ??= $path.self::PARTIAL_SUFFIX;
 
-        if (hash('sha256', $remote->read($partial) ?? '') !== hash('sha256', $bytes)) {
-            throw new PublishFailed("送った中身が一致しません: {$path}");
+        try {
+            $remote->write($partial, $bytes);
+
+            if (hash('sha256', $remote->read($partial) ?? '') !== hash('sha256', $bytes)) {
+                throw new RemoteRefused("送った中身が一致しません: {$path}");
+            }
+
+            $remote->replace($partial, $path);
+        } catch (RemoteRefused $e) {
+            // まだつながっている。いま送りかけた 1 つだけを消す（切れた・黙ったときは、次の公開が終わるまで残る）
+            try {
+                $remote->delete($partial);
+            } catch (PublishFailed) {
+                // 片付けの失敗で、止まった理由を隠さない
+            }
+
+            throw $e;
         }
-
-        $remote->replace($partial, $path);
 
         return true;
     }

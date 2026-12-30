@@ -61,7 +61,7 @@ final class StaticPublishTest extends TestCase
         // 混ざりは**起きる**（この方式の限界）。起きなくなったら、試験が切る位置を見失っている
         $this->assertSame(['mixed', 'new', 'old'], $this->keys($seen));
         foreach ($seen['mixed'] as $operation) {
-            $this->assertMatchesRegularExpression('#^(read|write|replace) public_html/(campaign|guide|price)/#', $operation);
+            $this->assertMatchesRegularExpression('#^((read|replace) public_html/(campaign|guide|price)/|(read|write) \.sitegrowkit-static/incoming/)#', $operation);
         }
     }
 
@@ -153,7 +153,7 @@ final class StaticPublishTest extends TestCase
             $publish(new LocalRemote($root), $this->old);
 
             $remote = new LocalRemote($root);
-            $remote->corrupt = static fn (string $path, string $bytes): string => str_contains($path, 'price/') ? substr($bytes, 1) : $bytes;
+            $remote->corrupt = static fn (string $path, string $bytes): string => str_contains($bytes, '<html>') ? substr($bytes, 1) : $bytes;
 
             try {
                 $publish($remote, $this->new);
@@ -162,7 +162,9 @@ final class StaticPublishTest extends TestCase
                 $this->assertStringContainsString('一致しません', $e->getMessage());
             }
 
-            $this->assertStringContainsString('old', (string) file_get_contents("{$root}/{$public}/price/index.html"));
+            foreach (self::PAGES as $page) {
+                $this->assertStringContainsString('old', (string) file_get_contents("{$root}/{$public}/{$page}/index.html"));
+            }
         }
     }
 
@@ -174,17 +176,22 @@ final class StaticPublishTest extends TestCase
         (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($this->old);
 
         // 新しい版の画像だけ置かれたところで切れ、そのあと**別の版**を送る
+        $probe = new LocalRemote($this->dir.'/probe');
+        (new Filesystem)->copyDirectory($root, $this->dir.'/probe');
+        (new InPlacePublisher($probe, 'public_html'))->publish($this->new);
+        $placed = array_search('replace public_html/'.$this->image($this->new), $probe->log, true);
+        $this->assertIsInt($placed);
         try {
-            (new InPlacePublisher(new LocalRemote($root, 14), 'public_html'))->publish($this->new);
+            (new InPlacePublisher(new LocalRemote($root, $placed + 1, 'after'), 'public_html'))->publish($this->new);
             $this->fail('切れていない');
         } catch (PublishFailed) {
         }
+        $this->assertFileExists($root.'/public_html/'.$this->image($this->new));
         $third = $this->package('third');
         (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($third);
 
         $left = static function () use ($root): array {
             $files = array_map(fn (\SplFileInfo $f): string => str_replace($root.'/public_html/', '', $f->getPathname()), (new Filesystem)->allFiles($root.'/public_html'));
-            $files = array_values(array_filter($files, static fn (string $f): bool => ! str_ends_with($f, '.sgk-part')));
             sort($files);
 
             return $files;
@@ -224,12 +231,21 @@ final class StaticPublishTest extends TestCase
     {
         $root = $this->dir.'/site';
         (new Filesystem)->ensureDirectoryExists($root.'/.sitegrowkit-static');
-        file_put_contents($root.'/.sitegrowkit-static/inventory.json', json_encode([
-            'format' => 'sitegrowkit.static-inventory/1', 'paths' => ['../../etc/passwd'],
-        ]));
+        $cases = ['使えないパス' => ['../../etc/passwd' => []], '読めません' => ['price/index.html' => ['not-a-hash']]];
 
-        $this->expectException(PublishFailed::class);
-        (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($this->new);
+        foreach ($cases as $says => $files) {
+            file_put_contents($root.'/.sitegrowkit-static/inventory.json', json_encode([
+                'format' => 'sitegrowkit.static-inventory/2', 'publicDir' => 'public_html', 'files' => $files, 'live' => [],
+            ]));
+
+            try {
+                (new InPlacePublisher(new LocalRemote($root), 'public_html'))->publish($this->new);
+                $this->fail("止まらなかった: {$says}");
+            } catch (PublishFailed $e) {
+                $this->assertStringContainsString($says, $e->getMessage());
+                $this->assertDirectoryDoesNotExist($root.'/public_html');
+            }
+        }
     }
 
     /**

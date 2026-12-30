@@ -17,6 +17,9 @@ use phpseclib3\System\SSH\Agent;
  */
 final class SftpRemote implements RemoteFiles
 {
+    /** SFTP の「種類」の番号で、参照先（symlink） */
+    private const SYMLINK = 3;
+
     private function __construct(private readonly SFTP $sftp, private readonly string $root) {}
 
     public static function connect(SftpConnection $to, ?SFTP $sftp = null): self
@@ -57,7 +60,7 @@ final class SftpRemote implements RemoteFiles
         $bytes = $this->run("読み取り {$path}", fn (): mixed => $this->sftp->get($this->at($path), false, 0, $size), missing: true);
 
         if (is_string($bytes) && strlen($bytes) !== $size) {
-            throw new PublishFailed("最後まで読めませんでした: {$path}");
+            throw new RemoteRefused("最後まで読めませんでした: {$path}");
         }
 
         return is_string($bytes) ? $bytes : null;
@@ -71,6 +74,10 @@ final class SftpRemote implements RemoteFiles
 
     public function replace(string $from, string $to): void
     {
+        if (dirname($from) !== dirname($to)) {
+            $this->makeParent($to);
+        }
+
         $this->run("置き換え {$to}", fn (): bool => $this->sftp->posix_rename($this->at($from), $this->at($to)));
     }
 
@@ -93,9 +100,13 @@ final class SftpRemote implements RemoteFiles
             return null;
         }
 
+        if (($stat['type'] ?? self::SYMLINK) !== self::SYMLINK) {
+            throw new PublishFailed("公開先の {$link} が、参照先（symlink）ではなく実物のフォルダかファイルです。この名前は公開の仕組みが使います。中身を確かめて別の名前に変えるか、別の root を指定してください");
+        }
+
         $target = $this->run("参照先の確認 {$link}", fn (): mixed => $this->sftp->readlink($this->at($link)));
 
-        return is_string($target) ? $target : throw new PublishFailed("{$link} は参照先（symlink）ではありません");
+        return is_string($target) ? $target : throw new PublishFailed("{$link} の参照先を読めません");
     }
 
     public function names(string $dir): array
@@ -149,7 +160,7 @@ final class SftpRemote implements RemoteFiles
             return null;
         }
 
-        throw new PublishFailed("公開先で断られました（{$what}）");
+        throw new RemoteRefused("公開先で断られました（{$what}）");
     }
 
     /** @param callable(): mixed $operation */

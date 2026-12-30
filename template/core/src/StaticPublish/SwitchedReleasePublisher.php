@@ -22,7 +22,9 @@ use AgentCms\Core\StaticExport\StaticPath;
  *
  * **消す・上書きするのは、記録にある物だけ。** 名前の形が同じでも、記録に無ければ他人の物として扱う。
  *
- * @phpstan-type Record array{files: list<string>, assets: list<string>}
+ * `Record` の `files` が null なのは、版のフォルダの中身を書いていなかった頃の記録。
+ *
+ * @phpstan-type Record array{files: list<string>|null, assets: list<string>}
  */
 final class SwitchedReleasePublisher
 {
@@ -79,7 +81,10 @@ final class SwitchedReleasePublisher
         }
 
         try {
-            return new PublishResult($package->version, $sent, $unchanged, $this->prune($records, [$target, $previous]));
+            ['deleted' => $deleted, 'left' => $left] = $this->prune($records, [$target, $previous]);
+
+            return new PublishResult($package->version, $sent, $unchanged, $deleted, $left === [] ? null
+                : '前の形の記録しか無く、中身を確かめられない古い版を残しました。要らなければ、フォルダごと手で消してください: '.implode(', ', $left));
         } catch (PublishFailed $e) {
             // 公開は済んでいる。失敗と報告すると、出ていないと誤解される
             return new PublishResult($package->version, $sent, $unchanged, 0, '公開は済みましたが、古い版の片付けが途中です: '.$e->getMessage());
@@ -114,9 +119,10 @@ final class SwitchedReleasePublisher
 
             $data = json_decode($this->remote->read(self::LISTS.'/'.$name) ?? '', true);
             $known = is_array($data) && ($data['format'] ?? null) === self::LIST_FORMAT;
-            $files = $known ? self::safePaths($data['files'] ?? []) : null;
+            $old = $known && ! array_key_exists('files', $data);
+            $files = $known && ! $old ? self::safePaths($data['files']) : null;
             $assets = $known ? self::safePaths($data['assets'] ?? null) : null;
-            $records['v'.$m[1]] = $files === null || $assets === null ? null : ['files' => $files, 'assets' => $assets];
+            $records['v'.$m[1]] = ($files === null && ! $old) || $assets === null ? null : ['files' => $files, 'assets' => $assets];
         }
 
         return $records;
@@ -189,28 +195,41 @@ final class SwitchedReleasePublisher
     /**
      * 今の版と 1 つ前だけを残す。消すのは記録にある物だけで、記録そのものは最後に消す。
      *
+     * 前の形の記録しか無い版は、フォルダが在る間は記録ごと残して知らせる。人がフォルダを消せば、次の公開で片付く。
+     *
      * @param  array<string, Record|null>  $records
      * @param  list<string|null>  $keep
+     * @return array{deleted: int, left: list<string>}
      */
-    private function prune(array $records, array $keep): int
+    private function prune(array $records, array $keep): array
     {
         if (in_array(null, $records, true)) {
             throw new PublishFailed('公開先の記録（.sitegrowkit-static/releases）に読めない物があるので、何も消していません');
         }
 
-        $kept = array_filter($records, static fn (string $v): bool => in_array(self::RELEASES.'/'.substr($v, 1), $keep, true), ARRAY_FILTER_USE_KEY);
+        [$kept, $left] = [[], []];
+        foreach ($records as $v => $record) {
+            $release = self::RELEASES.'/'.substr($v, 1);
+            if (in_array($release, $keep, true)) {
+                $kept[$v] = $record;
+            } elseif ($record['files'] === null && $this->remote->names($release) !== []) {
+                $kept[$v] = $record;
+                $left[] = $release;
+            }
+        }
+
         $used = array_merge(...array_column($kept, 'assets'));
         $old = array_diff_key($records, $kept);
 
         foreach ($old as $v => ['files' => $files, 'assets' => $assets]) {
-            $this->removeRelease(self::RELEASES.'/'.substr($v, 1), $files);
+            $this->removeRelease(self::RELEASES.'/'.substr($v, 1), $files ?? []);
             foreach (array_diff($assets, $used) as $path) {
                 $this->deleteWithPartial($path);
             }
             $this->deleteWithPartial(self::listOf(substr($v, 1)));
         }
 
-        return count($old);
+        return ['deleted' => count($old), 'left' => $left];
     }
 
     /** @param list<string> $files */
