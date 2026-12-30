@@ -28,7 +28,7 @@ const RESERVED_NAMES = new Set([
  * サイト名から project 名の候補を作る（ユーザーが打ち直さなくて済むように）。
  *
  * - かなはローマ字にする（UX 一周 3 周目 M1: 「ベーカリーこむぎ堂」→ `bekari-komugi`）
- * - 読めないときは `my-site`
+ * - 読めないとき・予約名（`con`・`vendor` など）になるときは `my-site`
  * - **同じ名前のフォルダが既にあれば `-2`, `-3` … を付ける**（2 周目は 1 周目の `my-site` と
  *   ぶつかり、押した後に「同じ名前のフォルダがすでにあります」で止まった）
  */
@@ -49,13 +49,15 @@ function finishProjectName(romaji, taken) {
         .replace(/^-+|-+$/g, "")
         .slice(0, 40)
         .replace(/-+$/g, "");
-    const base = PROJECT_NAME_RE.test(ascii) ? ascii : "my-site";
+    // 予約名は validateProjectName が断る。候補に出すと、押した後に止まる
+    const usable = (name) => PROJECT_NAME_RE.test(name) && !RESERVED_NAMES.has(name);
+    const base = usable(ascii) ? ascii : "my-site";
     if (!taken(base))
         return base;
     for (let n = 2; n < 100; n += 1) {
         const suffix = `-${n}`;
         const candidate = `${base.slice(0, 40 - suffix.length).replace(/-+$/g, "")}${suffix}`;
-        if (PROJECT_NAME_RE.test(candidate) && !taken(candidate))
+        if (usable(candidate) && !taken(candidate))
             return candidate;
     }
     return base;
