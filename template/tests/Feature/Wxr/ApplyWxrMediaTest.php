@@ -6,6 +6,7 @@ namespace Tests\Feature\Wxr;
 
 use AgentCms\Core\Contracts\MediaIntake;
 use AgentCms\Core\Wxr\Media\AddressGuard;
+use AgentCms\Core\Wxr\Media\DownloadTooLarge;
 use AgentCms\Core\Wxr\Media\HostResolver;
 use AgentCms\Core\Wxr\Media\MediaFailure;
 use AgentCms\Core\Wxr\Media\RemoteFile;
@@ -276,8 +277,8 @@ final class ApplyWxrMediaTest extends TestCase
      * かつては全部メモリへ載せてから大きさを見ていた。上限は 10 MB なのに、
      * **相手が 5 GB 返せば 5 GB 載ってから断っていた**。
      *
-     * 止め方は 2 つ要る。`Content-Length` を宣言してこない相手には
-     * `CURLOPT_MAXFILESIZE` が効かないので、**そこは進捗 callback でしか止まらない**。
+     * 止めるのは Guzzle の `progress` で、`curl` の指定へは入れない
+     * （Guzzle 8 が受け付けず、送る前に例外になる）。
      */
     public function test_大きさの守りが繋ぎ方の指定に入る(): void
     {
@@ -286,39 +287,52 @@ final class ApplyWxrMediaTest extends TestCase
         // 受け取った端からファイルへ流す（メモリに載せない）
         $this->assertSame('/tmp/x', $options['sink']);
 
-        // 宣言してきた相手は、落とす前に断る
-        $this->assertSame(4096, $options['curl'][CURLOPT_MAXFILESIZE]);
+        // 膨らませない（`progress` が数えるのは、解く前の大きさ）
+        $this->assertFalse($options['decode_content']);
 
-        // 宣言してこない相手は、流れている途中で断る
-        $this->assertFalse($options['curl'][CURLOPT_NOPROGRESS]);
-        $this->assertIsCallable($options['curl'][CURLOPT_XFERINFOFUNCTION]);
+        $this->assertIsCallable($options['progress']);
+
+        // 住所の固定のほかは、curl へ直に渡さない
+        $this->assertSame([CURLOPT_RESOLVE], array_keys($options['curl']));
     }
 
     /**
      * **中止の判定そのもの**（curl を通さずに直接叩く）。
      *
-     * 0 以外を返すと curl は転送を中止する。上限ちょうどでは止めない。
+     * 例外を投げると転送は中止される。上限ちょうどでは止めない。
      */
-    public function test_上限を超えたら中止を返す(): void
+    public function test_上限を超えたら中止する(): void
     {
-        $abort = RemoteFile::options('https://example.com/a.png', '93.184.216.34', '/tmp/x', 100)['curl'][CURLOPT_XFERINFOFUNCTION];
+        $progress = RemoteFile::options('https://example.com/a.png', '93.184.216.34', '/tmp/x', 100)['progress'];
 
-        $this->assertSame(0, $abort(null, 0, 100), '上限ちょうどで止めています');
-        $this->assertSame(1, $abort(null, 0, 101), '上限を超えても止めていません');
+        $stops = static function (int $expected, int $downloaded) use ($progress): bool {
+            try {
+                $progress($expected, $downloaded, 0, 0);
+            } catch (DownloadTooLarge) {
+                return true;
+            }
 
-        // 宣言された大きさ（第 2 引数）ではなく、**実際に受け取った量**で見る
-        $this->assertSame(0, $abort(null, 999_999, 1));
+            return false;
+        };
+
+        $this->assertFalse($stops(0, 100), '上限ちょうどで止めています');
+        $this->assertTrue($stops(0, 101), '上限を超えても止めていません');
+
+        // 宣言された大きさだけでも止める（本文を待たない）
+        $this->assertFalse($stops(100, 0), '宣言が上限ちょうどなのに止めています');
+        $this->assertTrue($stops(101, 0), '宣言が上限を超えているのに止めていません');
+
+        // 宣言が小さくても、**実際に受け取った量**で止める
+        $this->assertTrue($stops(1, 101), '宣言を信じて止めていません');
     }
 
     /**
      * **二段目の判定を直に当てる**（F-21 の後始末）。
      *
-     * 一次は curl の `errno` で、実機ではそちらが必ず先に立つ。二段目の大きさ判定は
-     * 「`errno` を取れない環境の備え」なので、**実機の経路からは踏めない**。
-     * 純粋な関数なので、ここで直接呼んで固定する。
+     * 一次は `DownloadTooLarge` で、実機ではそちらが先に立つ。二段目の大きさ判定は
+     * 別の理由で落ちたときの備えなので、純粋な関数として直接呼んで固定する。
      *
-     * 境界が `>=` なのは、宣言の無い応答が**上限ちょうどで止まる**からである
-     * （`>` にしていたために「大きすぎた」が一度も出ていなかった）。
+     * 境界は `>=`（`>` にしていて「大きすぎた」が出なかったことがある・F-21）。
      */
     public function test_大きさの二段目は上限ちょうどで断る(): void
     {

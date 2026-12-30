@@ -5,14 +5,16 @@ declare(strict_types=1);
 /**
  * 大きさの守りを**本物の curl で**当てるための応答（Phase 9.14 / キュー3）。
  *
- * `Http::fake()` は curl を通らないので、`CURLOPT_MAXFILESIZE` も進捗 callback も
- * 一度も呼ばれない。**効くかどうかは、本物を通さないと分からない。**
+ * `Http::fake()` は curl を通らない。**効くかどうかは、本物を通さないと分からない。**
  *
- * 3 つの経路を出し分ける:
- *
- * - `/declared`  … `Content-Length` を宣言した巨大な応答（`CURLOPT_MAXFILESIZE` の領分）
- * - `/chunked`   … 宣言しない巨大な応答（**進捗 callback でしか止まらない**）
- * - `/small`     … 上限内の応答（**止めてはいけない**側）
+ * - `/small`            … 上限内の応答（**止めてはいけない**側）
+ * - `/declared`         … `Content-Length` を宣言した巨大な応答
+ * - `/declared-stalled` … 巨大だと宣言したまま、本文を送らずに待たせる
+ * - `/understated`      … 小さく宣言して、大きく送る
+ * - `/chunked`          … 宣言しない巨大な応答
+ * - `/endless`          … 宣言せず、相手が切るまで送り続ける
+ * - `/encoded`          … 圧縮した応答（解くと上限を超える）
+ * - `/redirect`         … `/small` へ転送する
  *
  * 巨大といっても、こちらのディスクとメモリを使わないように**その場で作って流す**。
  */
@@ -26,6 +28,41 @@ if ($path === '/small') {
     echo str_repeat('x', 1024);
 
     return;
+}
+
+if ($path === '/redirect') {
+    header('Location: /small', true, 302);
+
+    return;
+}
+
+if ($path === '/encoded') {
+    header('Content-Encoding: gzip');
+    echo gzencode(str_repeat($chunk, $chunks));
+
+    return;
+}
+
+if ($path === '/declared-stalled') {
+    header('Content-Length: '.($chunks * strlen($chunk)));
+    echo 'x';
+    flush();
+    sleep(30);
+
+    return;
+}
+
+if ($path === '/endless') {
+    // 相手が切ると PHP がここで終わる。守りが壊れていても溢れない速さ（毎秒およそ 6 MB）で送る
+    while (true) {
+        echo $chunk;
+        flush();
+        usleep(10_000);
+    }
+}
+
+if ($path === '/understated') {
+    header('Content-Length: 1024');
 }
 
 if ($path === '/declared') {
