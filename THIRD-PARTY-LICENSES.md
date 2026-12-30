@@ -120,7 +120,7 @@ SOFTWARE.
 
 ### 4. nette/schema, nette/utils — 選択式（New BSD / GPL-2.0 / GPL-3.0）【B】
 
-- バージョン: `nette/schema` v1.3.5 / `nette/utils` v4.1.5（composer.lock）
+- バージョン: `nette/schema` v1.3.5 / `nette/utils` v4.1.7（composer.lock）
 - 取得物内 license.md: 「New BSD License または GPL version 2 / 3 のいずれかを選択可能」
 - 本キットおよび生成プロジェクトは、この選択式ライセンスのうち
   **New BSD License を選択して利用する**（本書がその選択の記録）。
@@ -280,11 +280,11 @@ above as far as the program is concerned.
 
 - 何に使うか: ページの URL とフォルダ名の候補で、カタカナ語を英語の表記にそろえる（トリミング → trimming・ネイルサロン → nail-salon。UX 一周 20 周目 R2）。
   表に無いカタカナ語は音のローマ字
-- 同梱するもの: `template/core/resources/reading/katakana-english.tsv.gz`（約 0.37MB・43,118 語）と記録 `katakana-english.json`。JMdict の英語版（`JMdict_e`）から、
+- 同梱するもの: `template/core/resources/reading/katakana-english.tsv.gz`（約 0.37MB・43,225 語）と記録 `katakana-english.json`。JMdict の英語版（`JMdict_e`）から、
   カタカナの見出しと、その語の元の英語（音が合うものだけ。翻訳はしない）を取り出した表。作り方は `scripts/build-katakana-english.py`。
   管理画面・MCP・API（PHP の `TitleReading`）と setup（CLI）が同じ表を読む。
   英語でない外来語（出所の言語が英語以外: パン・アルバイト）で英語にできない語は、英語を空にして載せ、音のローマ字で読む（0.9.4-rc27）
-- 元にした版: JMdict_e（`JMdict created: 2026-11-05`）。http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz
+- 元にした版: JMdict_e（`JMdict created: 2026-12-29`）。https://www.edrdg.org/pub/Nihongo/JMdict_e.gz
 - 条件（https://www.edrdg.org/edrdg/licence.html の本文から）:
   - 辞書ファイルは CC BY-SA 4.0。取り出した表も CC BY-SA 4.0 で提供する（同梱ファイル `katakana-english.NOTICE`）
   - ソフトウェアに使うときは、文書などで使ったことと出所を示すこと（本節と `katakana-english.NOTICE`）
@@ -332,7 +332,7 @@ release packaging はこのテーブルが依存セットと同期している�
 | `doctrine/inflector` | 2.1.0 | MIT |
 | `doctrine/lexer` | 3.0.3 | MIT |
 | `dragonmantank/cron-expression` | v3.6.0 | MIT |
-| `egulias/email-validator` | 4.0.4 | MIT |
+| `egulias/email-validator` | 4.0.7 | MIT |
 | `ezyang/htmlpurifier` | v4.19.0 | LGPL-2.1-or-later |
 | `fruitcake/php-cors` | v1.4.0 | MIT |
 | `graham-campbell/result-type` | v1.2.0 | MIT |
@@ -349,7 +349,7 @@ release packaging はこのテーブルが依存セットと同期している�
 | `laravel/serializable-closure` | v2.1.0 | MIT |
 | `laravel/tinker` | v3.0.2 | MIT |
 | `laravel/wayfinder` | v0.1.22 | MIT |
-| `league/commonmark` | 2.11.5 | BSD-3-Clause |
+| `league/commonmark` | 2.12.2 | BSD-3-Clause |
 | `league/config` | v1.2.0 | BSD-3-Clause |
 | `league/flysystem` | 3.36.0 | MIT |
 | `league/flysystem-local` | 3.35.3 | MIT |
@@ -360,7 +360,7 @@ release packaging はこのテーブルが依存セットと同期している�
 | `monolog/monolog` | 3.12.1 | MIT |
 | `nesbot/carbon` | 3.17.0 | MIT |
 | `nette/schema` | v1.3.6 | BSD-3-Clause / GPL-2.0-only / GPL-3.0-only |
-| `nette/utils` | v4.1.5 | BSD-3-Clause / GPL-2.0-only / GPL-3.0-only |
+| `nette/utils` | v4.1.7 | BSD-3-Clause / GPL-2.0-only / GPL-3.0-only |
 | `nikic/php-parser` | v5.8.0 | BSD-3-Clause |
 | `nunomaduro/termwind` | v2.4.0 | MIT |
 | `paragonie/constant_time_encoding` | v3.1.3 | MIT |

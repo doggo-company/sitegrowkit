@@ -111,7 +111,7 @@ execFileSync(
 ok("template/.agentcms は canonical と同期しています");
 
 // スキャンパターンは CLI と単一情報源（build 済み dist から読み込む）
-const { ALLOWLIST, CONTENT_PATTERNS, PLACEHOLDER_PATTERNS } = await import(
+const { findSecrets, isScannedFile, PLACEHOLDER_PATTERNS } = await import(
   join(repoRoot, "packages/cli/dist/scan-patterns.js")
 );
 
@@ -280,8 +280,6 @@ const loadClientIdentifiers = () => {
   return list;
 };
 const CLIENT_IDENTIFIERS = loadClientIdentifiers();
-const TEXT_EXT =
-  /\.(php|ts|js|mjs|vue|json|yml|yaml|md|css|html|xml|ini|conf|example|stub|txt|dist)$/;
 
 /** 禁止パス + 内容（secret / placeholder / 識別子）のスキャン。違反メッセージの配列を返す */
 const scanTree = (rootDir, relFiles) => {
@@ -292,13 +290,10 @@ const scanTree = (rootDir, relFiles) => {
     }
     // スキャンパターン定義ファイル自身は自己参照になるため内容スキャン対象外
     if (f === "dist/scan-patterns.js") continue;
-    if (!TEXT_EXT.test(f) && !f.endsWith(".gitignore")) continue;
+    if (!isScannedFile(f)) continue;
     const content = readFileSync(join(rootDir, f), "utf8");
-    for (const s of CONTENT_PATTERNS) {
-      const m = content.match(s.re);
-      if (m && !ALLOWLIST.some((a) => a.test(m[0]))) {
-        found.push(`${f}: ${s.name} を検出`);
-      }
+    for (const name of findSecrets(content)) {
+      found.push(`${f}: ${name} を検出`);
     }
     for (const s of PLACEHOLDER_PATTERNS) {
       if (s.re.test(content))
