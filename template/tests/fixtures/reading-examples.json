@@ -98,5 +98,12 @@
   ["シールの販売", "seal-no-hanbai"],
   ["スタイリスト紹介", "stylist-shoukai"],
   ["ロケーション撮影", "location-satsuei"],
-  ["野菜のグラッセ", "yasai-no-glace"]
+  ["野菜のグラッセ", "yasai-no-glace"],
+  ["デザイン事例", "design-jirei"],
+  ["チーム紹介", "team-shoukai"],
+  ["チケットの予約", "ticket-no-yoyaku"],
+  ["季節のデザート", "kisetsu-no-dessert"],
+  ["レシピ一覧", "recipe-ichiran"],
+  ["エステのメニュー", "esthetic-no-menu"],
+  ["スチームオーブン", "steam-oven"]
 ]

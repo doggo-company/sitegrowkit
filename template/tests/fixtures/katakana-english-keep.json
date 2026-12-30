@@ -132,5 +132,12 @@
   "ローン": "loan",
   "ワークショップ": "workshop",
   "ワイン": "wine",
-  "ワックス": "wax"
+  "ワックス": "wax",
+  "デザイン": "design",
+  "チーム": "team",
+  "チケット": "ticket",
+  "デザート": "dessert",
+  "レシピ": "recipe",
+  "エステ": "esthetic",
+  "スチーム": "steam"
 }

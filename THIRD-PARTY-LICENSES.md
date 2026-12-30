@@ -280,7 +280,7 @@ above as far as the program is concerned.
 
 - 何に使うか: ページの URL とフォルダ名の候補で、カタカナ語を英語の表記にそろえる（トリミング → trimming・ネイルサロン → nail-salon。UX 一周 20 周目 R2）。
   表に無いカタカナ語は音のローマ字
-- 同梱するもの: `template/core/resources/reading/katakana-english.tsv.gz`（約 0.37MB・43,225 語）と記録 `katakana-english.json`。JMdict の英語版（`JMdict_e`）から、
+- 同梱するもの: `template/core/resources/reading/katakana-english.tsv.gz`（約 0.37MB・43,232 語）と記録 `katakana-english.json`。JMdict の英語版（`JMdict_e`）から、
   カタカナの見出しと、その語の元の英語（音が合うものだけ。翻訳はしない）を取り出した表。作り方は `scripts/build-katakana-english.py`。
   管理画面・MCP・API（PHP の `TitleReading`）と setup（CLI）が同じ表を読む。
   英語でない外来語（出所の言語が英語以外: パン・アルバイト）で英語にできない語は、英語を空にして載せ、音のローマ字で読む（0.9.4-rc27）

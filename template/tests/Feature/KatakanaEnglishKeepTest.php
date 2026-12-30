@@ -27,7 +27,7 @@ final class KatakanaEnglishKeepTest extends TestCase
         return $keep;
     }
 
-    public function test_よく使う語の候補は前の版のまま(): void
+    public function test_よく使う語の候補は決めた英語のまま(): void
     {
         $lines = explode("\n", trim((string) gzdecode((string) File::get(base_path('core/resources/reading/katakana-english.tsv.gz')))));
         $table = [];
@@ -59,11 +59,17 @@ final class KatakanaEnglishKeepTest extends TestCase
             'ロケーション' => ['ロケーション', 'location'],
             'マニアック' => ['マニアック', 'maniac'],
             'グラッセ' => ['グラッセ', 'glace'],
+            'デザイン' => ['デザイン', 'design'],
+            'チーム' => ['チーム', 'team'],
+            'チケット' => ['チケット', 'ticket'],
+            'デザート' => ['デザート', 'dessert'],
+            'レシピ' => ['レシピ', 'recipe'],
+            'エステ' => ['エステ', 'esthetic'],
         ];
     }
 
     #[DataProvider('titles')]
-    public function test_題だけでも前の版と同じ候補になる(string $title, string $expected): void
+    public function test_題だけでも同じ候補になる(string $title, string $expected): void
     {
         $this->assertSame($expected, TitleReading::slug($title));
     }

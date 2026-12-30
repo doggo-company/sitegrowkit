@@ -149,6 +149,14 @@ for word, english in {'センター': 'center', 'ビザ': 'visa', 'スムージ�
 for word, english in {'スタイリスト': 'stylist', 'マニアック': 'maniac', 'グラッセ': 'glace'}.items():
     best[word] = (english, True, 1.0)
 
+# よく使うのに、子音の並びでは 6 割に届かず表から外れていた語（Issue #49）。
+# z と s（デザイン・デザート）・ch と t（チーム・チケット）・c の読み（レシピ）がずれる。
+# デザートは砂漠（desert）でなく、よく使う方の dessert。
+# エステだけは JMdict の訳語（beauty treatment）に同じ音の語が無いので、表にある エステティックサロン（esthetic-salon）と綴りをそろえる。
+# スチームは、チームを足すと su-team に切れるので一緒に載せる
+for word, english in {'デザイン': 'design', 'チーム': 'team', 'チケット': 'ticket', 'デザート': 'dessert', 'レシピ': 'recipe', 'エステ': 'esthetic', 'スチーム': 'steam'}.items():
+    best[word] = (english, True, 1.0)
+
 # 良かった候補を、辞書の更新で変えない（Issue #49）。変わったら書き出さずに止まり、どの語かを言う。
 with open(KEEP, encoding='utf-8') as f:
     keep = json.load(f)
