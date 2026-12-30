@@ -13,6 +13,7 @@ use AgentCms\Core\Application\Content\DuplicateContent;
 use AgentCms\Core\Application\Content\GetContent;
 use AgentCms\Core\Application\Content\ListContent;
 use AgentCms\Core\Application\Content\LockVersionInput;
+use AgentCms\Core\Application\Content\PublicSurface;
 use AgentCms\Core\Application\Content\RestoreContent;
 use AgentCms\Core\Application\Content\Revisions\ListContentRevisions;
 use AgentCms\Core\Application\Content\Revisions\RestoreContentRevision;
@@ -151,7 +152,8 @@ abstract class SchemaResourceController
             // 無効にした投稿タイプでは読むだけにする（SPEC §A.3）
             'canWrite' => $this->lifecycle()->canWrite($this->schemaId()),
             // 一覧でも「公開にしてもサイトに出ない」ことを言う（UX 一周 2026-09-28）
-            'publicTypeDisabled' => ! $trashed && EditorialCollections::isEditorial($this->schema()) && ! $this->lifecycle()->isPublic($this->schemaId()),
+            'publicTypeDisabled' => ! $trashed && $this->hiddenFromSite(),
+            'publicTypeManageable' => EditorialCollections::isManageable($this->schema()),
             /*
              * 掲載順を触れるか（P1 ②）。**宣言ではなく実行時の状態**なので
              * `toAdminSpec()` へ混ぜない（schema は「型がどう在るか」だけを言う）。
@@ -173,7 +175,8 @@ abstract class SchemaResourceController
             'routeBase' => $this->routeBase(),
             'taxonomyOptions' => $this->taxonomyOptions($request, $taxonomies, $terms),
             // 記事の公開状態と、投稿型全体の公開設定を混同させない。
-            'publicTypeDisabled' => EditorialCollections::isEditorial($this->schema()) && ! $this->lifecycle()->isPublic($this->schemaId()),
+            'publicTypeDisabled' => $this->hiddenFromSite(),
+            'publicTypeManageable' => EditorialCollections::isManageable($this->schema()),
         ]);
     }
 
@@ -224,6 +227,18 @@ abstract class SchemaResourceController
     protected function lifecycle(): ContentTypeLifecyclePolicy
     {
         return app(ContentTypeLifecyclePolicy::class);
+    }
+
+    /**
+     * 記事を「公開」にしても、公開サイトのどこにも出ない投稿タイプか。
+     *
+     * 設定だけを見ない。ニュースのように自前の公開ページ（`news.show`）を持つ型は、
+     * 設定が無くても最初から出ている（Issue #48）。
+     */
+    private function hiddenFromSite(): bool
+    {
+        return EditorialCollections::isEditorial($this->schema())
+            && ! app(PublicSurface::class)->exists($this->schemaId());
     }
 
     public function edit(
@@ -285,7 +300,8 @@ abstract class SchemaResourceController
             'pendingAutosave' => $revisions->pendingAutosave($this->schemaId(), (int) $item->getKey()),
             'taxonomyOptions' => $this->taxonomyOptions($request, $taxonomies, $terms),
             // 記事の公開状態と、投稿型全体の公開設定を混同させない。
-            'publicTypeDisabled' => EditorialCollections::isEditorial($this->schema()) && ! $this->lifecycle()->isPublic($this->schemaId()),
+            'publicTypeDisabled' => $this->hiddenFromSite(),
+            'publicTypeManageable' => EditorialCollections::isManageable($this->schema()),
         ]);
     }
 

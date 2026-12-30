@@ -13,11 +13,12 @@
  * 選べる項目が無いなら、その旨を書いて自動返信を諦めさせる。
  */
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
 import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
 import FieldRowEditor from '@/components/field-group/FieldRowEditor.vue';
 import InputError from '@/components/InputError.vue';
+import SaveErrorSummary from '@/components/SaveErrorSummary.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -198,6 +199,25 @@ watch(
     },
 );
 
+/**
+ * この画面の操作で 1 つ進んだ版を、手元の版へ写す（Issue #52）。
+ *
+ * 画面を残したまま続けて保存すると、前の版を送って「ほかの操作と重なった」（409）で断られていた。
+ * **ちょうど 1 つ進んだときだけ写す。** 2 つ以上なら、あいだにほかの人の保存がある。
+ * 写すと、次の保存でそれを黙って上書きする。
+ */
+function takeOwnVersion(): boolean {
+    const version = props.form?.lock_version;
+
+    if (version !== form.lock_version + 1) {
+        return false;
+    }
+
+    form.lock_version = version;
+
+    return true;
+}
+
 /*
  * ── 入力項目（R-8A ②） ───────────────────────────────
  *
@@ -240,9 +260,34 @@ const {
     router.post(
         `/admin/forms/${props.form?.key ?? ''}/fields/detach`,
         token ? { confirmation_token: token } : {},
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (token !== null) {
+                    takeDetachedGroup();
+                }
+            },
+        },
     );
 });
+
+/**
+ * 切り離しは、フォームの束と版も変える。手元の 2 つを合わせないと、続けて設定を保存したときに
+ * 409 で断られる（Issue #52）。打ちかけのほかの欄には触らない。
+ */
+function takeDetachedGroup(): void {
+    const groupId = props.form?.field_group_id ?? NONE;
+
+    if (groupId === form.field_group_id || !takeOwnVersion()) {
+        return;
+    }
+
+    form.field_group_id = groupId;
+    form.defaults({
+        field_group_id: groupId,
+        lock_version: form.lock_version,
+    });
+}
 
 const editorOptions = computed<FieldGroupOptions | null>(
     () => props.fieldEditor?.options ?? null,
@@ -503,6 +548,31 @@ function saveAll(): void {
     submit(() => submitFields());
 }
 
+/*
+ * 断られた理由を、保存ボタンのすぐ上でも言う（サイト設定と同じ形・Issue #48）。
+ * 通知先の欄は画面のずっと上にあり、欄の下の文だけでは気づけない。並びは画面の順。
+ */
+const saveErrorFields = [
+    { key: 'name', label: '名前' },
+    { key: 'key', label: '識別子' },
+    { key: 'description', label: '説明' },
+    { key: 'field_group_id', label: '入力項目' },
+    { key: 'status', label: '状態' },
+    { key: 'submit_label', label: '送信ボタンの文言' },
+    { key: 'complete_message', label: '完了画面の文言' },
+    { key: 'notify_to', label: '通知先メールアドレス' },
+    { key: 'autoreply_field', label: '自動返信の宛先' },
+    { key: 'autoreply_subject', label: '自動返信の件名' },
+    { key: 'autoreply_body', label: '自動返信の本文' },
+    { key: 'autoreply_signature', label: '自動返信の署名' },
+    { key: 'mail_from_name', label: '自動返信の差出人名' },
+    { key: 'reply_to', label: '自動返信への返信先' },
+];
+const errorSummary =
+    useTemplateRef<InstanceType<typeof SaveErrorSummary>>('errorSummary');
+const showSaveErrors = () =>
+    void nextTick(() => errorSummary.value?.focusFirst());
+
 function submit(after: (() => void) | null = null) {
     const payload = form.transform((data) => ({
         ...data,
@@ -513,16 +583,24 @@ function submit(after: (() => void) | null = null) {
     }));
 
     if (isNew.value) {
-        payload.post('/admin/forms', { preserveScroll: true });
+        payload.post('/admin/forms', {
+            preserveScroll: true,
+            onError: showSaveErrors,
+        });
 
         return;
     }
 
     payload.patch(`/admin/forms/${props.form?.key}`, {
         preserveScroll: true,
-        // 続けて項目も送るときは、画面の打ちかけ（項目の欄）を残す
-        preserveState: after !== null,
-        onSuccess: () => after?.(),
+        // 続けて項目も送るときは、画面の打ちかけ（項目の欄）を残す。
+        // 断られたときも残す（以前は画面を作り直していて、打った宛先も断りの文も消えていた）
+        preserveState: after !== null ? true : 'errors',
+        onSuccess: () => {
+            takeOwnVersion();
+            after?.();
+        },
+        onError: showSaveErrors,
     });
 }
 </script>
@@ -924,6 +1002,12 @@ function submit(after: (() => void) | null = null) {
                 </div>
             </fieldset>
 
+            <SaveErrorSummary
+                v-if="!showFieldsSection"
+                ref="errorSummary"
+                :errors="form.errors"
+                :fields="saveErrorFields"
+            />
             <div v-if="!showFieldsSection" class="flex items-center gap-3">
                 <Button
                     v-if="manageable"
@@ -1011,6 +1095,12 @@ function submit(after: (() => void) | null = null) {
         </form>
 
         <!-- 保存ボタンは 1 つ。設定と入力項目を順に保存する（UX 一周 3 周目 M10） -->
+        <SaveErrorSummary
+            v-if="showFieldsSection"
+            ref="errorSummary"
+            :errors="form.errors"
+            :fields="saveErrorFields"
+        />
         <div v-if="showFieldsSection" class="flex items-center gap-3">
             <Button
                 type="button"

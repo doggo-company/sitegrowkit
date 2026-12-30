@@ -261,7 +261,7 @@ final class SaveForm implements Operation
         }
 
         if (filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
-            return ['reply_to' => ['メールアドレスとして読めません: '.$value]];
+            return ['reply_to' => ['メールアドレスの形になっていません: '.$value.'（info@example.com のような形で書いてください）']];
         }
 
         return [];
@@ -279,7 +279,7 @@ final class SaveForm implements Operation
 
         if ($parsed['invalid'] !== []) {
             return ['notify_to' => [
-                'メールアドレスとして読めない行があります: '.implode(' / ', $parsed['invalid']),
+                'メールアドレスの形になっていないものがあります: '.implode(' / ', $parsed['invalid']).'（info@example.com のような形で書いてください）',
             ]];
         }
 

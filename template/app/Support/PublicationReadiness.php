@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use AgentCms\Core\Application\Content\ContentTypeResolver;
+use AgentCms\Core\Application\Content\PublicSurface;
 use AgentCms\Core\ContentTypes\Registration\ContentTypeLifecyclePolicy;
 use AgentCms\Core\ContentTypes\Registration\ContentTypeSettingsResolver;
 use AgentCms\Core\ContentTypes\Registration\EditorialCollections;
@@ -413,13 +414,14 @@ final class PublicationReadiness
     {
         $types = app(ContentTypeResolver::class);
         $schemas = app(SchemaRegistry::class);
-        $lifecycle = app(ContentTypeLifecyclePolicy::class);
+        $surface = app(PublicSurface::class);
         $findings = [];
 
         foreach ($types->availableTypes() as $id) {
             $schema = $schemas->get($id);
 
-            if (! EditorialCollections::isEditorial($schema) || $lifecycle->isPublic($id)) {
+            // ニュースのように自前の公開ページを持つ型は、設定が無くてもサイトに出ている（Issue #48）
+            if (! EditorialCollections::isEditorial($schema) || $surface->exists($id)) {
                 continue;
             }
 

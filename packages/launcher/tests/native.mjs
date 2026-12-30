@@ -45,7 +45,7 @@ try {
   console.log(`編集画面まで ${seconds} 秒: ${admin.url()}`);
   await admin.screenshot({ path: join(shots, '3-dashboard.png') });
   await admin.goto(new URL('/admin/pages', admin.url()).href); await admin.waitForLoadState('networkidle');
-  assert.match(await admin.locator('body').innerText(), /同梱の見本ページ/);
+  assert.match(await admin.locator('body').innerText(), /見本のデザインで公開中/);
   await admin.screenshot({ path: join(shots, '4-pages.png') });
   const top = await admin.goto(new URL('/', admin.url()).href); assert.equal(top.status(), 200);
   assert(!/Fatal error|Warning|\/private\/|\/Users\//.test(await top.text()), '公開側に PHP のエラーか場所が出ている');
