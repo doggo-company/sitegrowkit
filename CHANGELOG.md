@@ -6,6 +6,35 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 0.9.4-rc35 — 安全の直しと、静的公開・WordPress の取り込みの直し（Mac アプリ Desktop 2.7.3）
+
+### 安全の直し（更新をお願いします）
+
+- アップロードした SVG に、外部への参照が残る場合があったのを直しました。同じ SVG の中への参照（グラデーションなど）は、これまでどおり使えます。**保存済みの SVG は自動では直りません。** 外から受け取った SVG は、更新したあとに上げ直してください
+- 秘密情報の検査（`agentcms verify` と配布物の梱包）が、一部の値を見逃す場合があったのを直しました。見るファイル（`.mjs`・`.sh`・`.txt`・`.env.example` など）と書き方（引用符なしの代入・JSON・暗号化した秘密鍵）も増やしました。これまで通っていたプロジェクトで、新しく知らせが出ることがあります。`your-api-key-here`・`YOUR_API_KEY_HERE`・`XXXX…` などの記入例は、引用符の有無によらず知らせません。検査はすべての鍵を見つけるものではありません
+- ログインの回数制限を、部品（Laravel Fortify）の最新の数え方に合わせました（#42）
+- 依存の部品を更新しました（#36・#39）
+
+### 直したこと
+
+- 静的公開の送信が途中で切れたあとの動きを直しました。送りかけのページが公開フォルダに残らず、人が置いたファイルを黙って上書きしません（#34）
+- WordPress の取り込み（`--media`）で、画像が 1 件も取れなかったのを直しました（#43）
+- セットアップのフォルダ名の候補に、使えない名前を出さなくしました（#45）
+- カタカナ語の読みの表を、新しい JMdict から作り直しました
+
+### rc34 のあとに足したもの
+
+- 公開ページを静的なファイルに書き出し、SFTP で公開する仕組みを試作として足しました（[docs/STATIC_EXPORT.md](https://github.com/doggo-company/sitegrowkit/blob/v0.9.4-rc35/docs/STATIC_EXPORT.md)）
+- メディア画面の画像の上限の表示を、実際の 20MB に合わせました
+
+### すでに作ったサイトの更新
+
+`core/` の差し替えに加えて、次を手で合わせてください（手順は [docs/UPGRADING.md](docs/UPGRADING.md)）。
+
+- `composer.lock`・`pnpm-lock.yaml`（依存の更新）
+- `app/Providers/FortifyServiceProvider.php`・`lang/ja.json`（ログインの回数制限）
+- 静的公開を使うとき: `app/Console/Commands/StaticExportCommand.php`・`StaticPublishCommand.php`・`app/Support/StaticExport/`・`.env.example` の追加分
+
 ## 0.9.4-rc34 — WordPress から来た人が迷う3か所を直しました（Mac アプリ Desktop 2.7.2）
 
 - ページの一覧を1つにしました。見本のページと自分のページを同じ表に並べ、見本の行には「見本」の印を付けます
