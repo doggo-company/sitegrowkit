@@ -7,15 +7,8 @@
  */
 import { readFileSync } from "node:fs";
 
-import {
-  ALLOWLIST,
-  CONTENT_PATTERNS,
-  FORBIDDEN_FILES,
-} from "./scan-patterns.js";
+import { FORBIDDEN_FILES, findSecrets, isScannedFile } from "./scan-patterns.js";
 import { collectScanSources } from "./scan-sources.js";
-
-const TEXT_EXT =
-  /\.(php|ts|js|vue|json|yml|yaml|md|env|blade\.php|css|html|xml|ini|conf)$/;
 
 function main(): number {
   const sources = collectScanSources();
@@ -31,18 +24,15 @@ function main(): number {
       );
       continue;
     }
-    if (!TEXT_EXT.test(f)) continue;
+    if (!isScannedFile(f)) continue;
     let content: string;
     try {
       content = readFileSync(f, "utf8");
     } catch {
       continue;
     }
-    for (const { name, re } of CONTENT_PATTERNS) {
-      const m = content.match(re);
-      if (m && !ALLOWLIST.some((a) => a.test(m[0]))) {
-        violations.push(`${f}: ${name} らしき文字列を検出`);
-      }
+    for (const name of findSecrets(content)) {
+      violations.push(`${f}: ${name} らしき文字列を検出`);
     }
   }
 
