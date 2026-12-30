@@ -178,6 +178,7 @@ git status                                   # 変わったのが core/ だけ�
 
 ```bash
 agentcms sync-agents          # GENERATED（CLAUDE.md / AGENTS.md）を再生成
+mv public/build ../public-build-before-<new>   # 画面（resources/）を変えたとき。残っていると dev は組み立て直さない
 agentcms dev                  # 依存更新・build・migrate（migrate が走るのはここ。B-1 のバックアップがある前提）
 agentcms verify               # 全ゲート通過
 ```
