@@ -199,6 +199,25 @@ watch(
     },
 );
 
+/**
+ * この画面の操作で 1 つ進んだ版を、手元の版へ写す（Issue #52）。
+ *
+ * 画面を残したまま続けて保存すると、前の版を送って「ほかの操作と重なった」（409）で断られていた。
+ * **ちょうど 1 つ進んだときだけ写す。** 2 つ以上なら、あいだにほかの人の保存がある。
+ * 写すと、次の保存でそれを黙って上書きする。
+ */
+function takeOwnVersion(): boolean {
+    const version = props.form?.lock_version;
+
+    if (version !== form.lock_version + 1) {
+        return false;
+    }
+
+    form.lock_version = version;
+
+    return true;
+}
+
 /*
  * ── 入力項目（R-8A ②） ───────────────────────────────
  *
@@ -241,9 +260,34 @@ const {
     router.post(
         `/admin/forms/${props.form?.key ?? ''}/fields/detach`,
         token ? { confirmation_token: token } : {},
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (token !== null) {
+                    takeDetachedGroup();
+                }
+            },
+        },
     );
 });
+
+/**
+ * 切り離しは、フォームの束と版も変える。手元の 2 つを合わせないと、続けて設定を保存したときに
+ * 409 で断られる（Issue #52）。打ちかけのほかの欄には触らない。
+ */
+function takeDetachedGroup(): void {
+    const groupId = props.form?.field_group_id ?? NONE;
+
+    if (groupId === form.field_group_id || !takeOwnVersion()) {
+        return;
+    }
+
+    form.field_group_id = groupId;
+    form.defaults({
+        field_group_id: groupId,
+        lock_version: form.lock_version,
+    });
+}
 
 const editorOptions = computed<FieldGroupOptions | null>(
     () => props.fieldEditor?.options ?? null,
@@ -552,7 +596,10 @@ function submit(after: (() => void) | null = null) {
         // 続けて項目も送るときは、画面の打ちかけ（項目の欄）を残す。
         // 断られたときも残す（以前は画面を作り直していて、打った宛先も断りの文も消えていた）
         preserveState: after !== null ? true : 'errors',
-        onSuccess: () => after?.(),
+        onSuccess: () => {
+            takeOwnVersion();
+            after?.();
+        },
         onError: showSaveErrors,
     });
 }
