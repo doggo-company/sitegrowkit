@@ -34,6 +34,8 @@ const props = defineProps<{
     canReorder?: boolean;
     /** この投稿タイプを公開サイトに出していないか（公開にしても出ないことを言う） */
     publicTypeDisabled?: boolean;
+    /** その設定を管理画面から変えられる型か（変えられなければボタンを出さない） */
+    publicTypeManageable?: boolean;
 }>();
 
 const timezone = useAdminTimezone();
@@ -261,6 +263,7 @@ async function send(
             v-if="publicTypeDisabled"
             :schema-id="schema.id"
             :label="schema.label"
+            :manageable="publicTypeManageable"
         />
         <div class="flex items-center justify-between gap-4">
             <h1 class="text-xl font-semibold">

@@ -279,7 +279,7 @@ final class SaveForm implements Operation
 
         if ($parsed['invalid'] !== []) {
             return ['notify_to' => [
-                'メールアドレスとして読めない行があります: '.implode(' / ', $parsed['invalid']),
+                'メールアドレスの形になっていないものがあります: '.implode(' / ', $parsed['invalid']).'（info@example.com のような形で書いてください）',
             ]];
         }
 
