@@ -24,6 +24,7 @@ TABLE = os.path.join(OUT, 'katakana-english.tsv.gz')
 META = os.path.join(OUT, 'katakana-english.json')
 NOTICE = os.path.join(OUT, 'katakana-english.NOTICE')
 SLUG_JS = os.path.join(ROOT, 'template', 'resources', 'js', 'lib', 'reading-slug.mjs')
+KEEP = os.path.join(ROOT, 'template', 'tests', 'fixtures', 'katakana-english-keep.json')
 JMDICT_URL = 'http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz'
 
 ap = argparse.ArgumentParser(description='JMdict からカタカナ語 → 英語の表を作る')
@@ -65,6 +66,9 @@ def ascii_word(t):
     t = unicodedata.normalize('NFKD', t)
     t = ''.join(c for c in t if c.isascii()).strip()
     return t if re.match(r"^[A-Za-z][A-Za-z' -]{0,29}$", t) and len(t.split()) <= 3 else None
+def extends(word, phrase):
+    word, phrase = word.lower(), phrase.lower()
+    return word != phrase and f' {word} ' in f' {phrase} '
 KATA = re.compile(r'^[ァ-ヶー]+$')
 best = {}
 if args.fetch:
@@ -98,27 +102,32 @@ for ev, el in ET.iterparse(gzip.open(source), events=('end',)):
                 if ls.get('ls_type') == 'part':
                     continue
                 sources.append((ls.get('{http://www.w3.org/XML/1998/namespace}lang', 'eng'), ls.text or ''))
+        # JMdict の意味は、よく使う順に並んでいる。何番目の意味の訳語かも持っておく
         glosses = []
-        for s in el.findall('sense'):
+        for order, s in enumerate(el.findall('sense'), 1):
             for g in s.findall('gloss'):
                 w = ascii_word(re.sub(r'\s*\(.*?\)', '', g.text or ''))
-                if w: glosses.append(w)
+                if w: glosses.append((order, w))
         foreign = bool(sources) and all(lang != 'eng' for lang, _ in sources)
         if foreign:
             # 訳語のうち、音が合うもの（＝英語でも同じ語: café → cafe・yoga）だけ。訳しただけの語（bread）は音が合わず外れる
             cands = glosses
         else:
-            cands = [w for w in (ascii_word(text) for lang, text in sources if lang == 'eng') if w] + glosses
+            cands = [(0, w) for w in (ascii_word(text) for lang, text in sources if lang == 'eng') if w] + glosses
         for r in el.findall('r_ele'):
             reb = r.findtext('reb'); pri = r.find('re_pri') is not None
             if not reb or not KATA.match(reb): continue
             sk = skeleton(romanize(reb))
             if len(sk) < 1: continue
             top = None
-            for c in cands:  # 同点なら先に載っている方（元の語・最初の意味）
+            for order, c in cands:  # 同点なら先に載っている方（元の語・最初の意味）
+                # 先の意味の語に、後ろの意味で言葉を足しただけのもの（seal → seal fur・location → location shooting）は、
+                # 音の並びがたまたま近くても選ばない（Issue #49）
+                if top is not None and top[0] >= 0.6 and order > top[2] and extends(top[1], c):
+                    continue
                 score = difflib.SequenceMatcher(None, sk, skeleton(c)).ratio()
                 if top is None or score > top[0]:
-                    top = (score, c)
+                    top = (score, c, order)
             if top is None or top[0] < 0.6:
                 if not foreign:
                     continue
@@ -135,6 +144,25 @@ for ev, el in ET.iterparse(gzip.open(source), events=('end',)):
 # 短い語・語尾の r・長音を含む借用語は子音照合だけでは拾えない（25周目 #5・26周目 #4）。
 for word, english in {'センター': 'center', 'ビザ': 'visa', 'スムージー': 'smoothie', 'ジューサー': 'juicer'}.items():
     best[word] = (english, True, 1.0)
+# JMdict の 2026-12-29 の版で訳語の書き方が変わり、よく使う語が選べなくなったもの（Issue #49）。
+# スタイリスト（fashion stylist / literary stylist）・マニアック（maniacal だけになった）・グラッセ（訳語から glacé が消えた）
+for word, english in {'スタイリスト': 'stylist', 'マニアック': 'maniac', 'グラッセ': 'glace'}.items():
+    best[word] = (english, True, 1.0)
+
+# よく使うのに、子音の並びでは 6 割に届かず表から外れていた語（Issue #49）。
+# z と s（デザイン・デザート）・ch と t（チーム・チケット）・c の読み（レシピ）がずれる。
+# デザートは砂漠（desert）でなく、よく使う方の dessert。
+# エステだけは JMdict の訳語（beauty treatment）に同じ音の語が無いので、表にある エステティックサロン（esthetic-salon）と綴りをそろえる。
+# スチームは、チームを足すと su-team に切れるので一緒に載せる
+for word, english in {'デザイン': 'design', 'チーム': 'team', 'チケット': 'ticket', 'デザート': 'dessert', 'レシピ': 'recipe', 'エステ': 'esthetic', 'スチーム': 'steam'}.items():
+    best[word] = (english, True, 1.0)
+
+# 良かった候補を、辞書の更新で変えない（Issue #49）。変わったら書き出さずに止まり、どの語かを言う。
+with open(KEEP, encoding='utf-8') as f:
+    keep = json.load(f)
+moved = [f'{word}: {english} → {best[word][0] if word in best else "（表に無い）"}' for word, english in keep.items() if word not in best or best[word][0] != english]
+if moved:
+    sys.exit('変えないと決めた候補が変わります。規則か、上の固定の語を直してください（tests/fixtures/katakana-english-keep.json）\n  ' + '\n  '.join(moved))
 
 # 英語にできない英語でない語は、英語を空にして載せる（＝その語は音で読む。アルバイトを アルバ｜イト に切らない）
 best = {k: (v[0] or '', v[1], v[2]) for k, v in best.items()}
@@ -152,6 +180,12 @@ if args.check:
     have = hashlib.sha256(open(TABLE, 'rb').read()).hexdigest() if os.path.exists(TABLE) else None
     print(f'作り直した表 {table_sha}\n同梱の表     {have}')
     sys.exit(0 if have == table_sha else 1)
+
+# 前の表から変わった語を見せる。遠い言葉になっていないかを、入れる前に人が見る
+if os.path.exists(TABLE):
+    before = dict(line.split('\t') for line in gzip.open(TABLE, 'rt', encoding='utf-8').read().splitlines())
+    changed = [f'  {k}: {before[k] or "（音で読む）"} → {best[k][0] or "（音で読む）"}' for k in sorted(before) if k in best and best[k][0] != before[k]]
+    print(f'候補が変わる語 {len(changed)} 件・消える語 {sum(k not in best for k in before)} 件\n' + '\n'.join(changed))
 
 with open(TABLE, 'wb') as f:
     f.write(data)
