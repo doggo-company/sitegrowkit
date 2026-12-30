@@ -27,6 +27,7 @@ const props = withDefaults(
         publicUrl?: string | null;
         /** 投稿タイプ全体が非公開なら、記事だけ公開しても外には出ない。 */
         publicTypeDisabled?: boolean;
+        publicTypeManageable?: boolean;
         /** プレビュー URL。公開ページを持たない型では null（Phase 9.15 / 28A） */
         previewUrl?: string | null;
         /**
@@ -43,6 +44,7 @@ const props = withDefaults(
     {
         publicUrl: null,
         publicTypeDisabled: false,
+        publicTypeManageable: true,
         previewUrl: null,
         pendingAutosave: null,
         taxonomyOptions: () => [],
@@ -157,7 +159,6 @@ const form = useForm<Record<string, FormValue>>(
 
 // 保存していない変更を、サイドバーなどで移って黙って捨てない（UX 一周 12 周目 R12-2）
 useLeaveGuard(() => form.isDirty && !form.processing);
-
 
 /** SchemaTaxonomyInput の v-model 用（型を絞って渡す） */
 function selectionFor(key: string): string[] {
@@ -378,6 +379,7 @@ function ignoreEnterInField(event: KeyboardEvent): void {
             v-if="publicTypeDisabled"
             :schema-id="schema.id"
             :label="schema.label"
+            :manageable="publicTypeManageable"
         />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">

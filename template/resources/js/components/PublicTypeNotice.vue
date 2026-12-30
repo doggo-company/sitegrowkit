@@ -13,7 +13,15 @@ import { Link, router, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import { Button } from '@/components/ui/button';
 
-const props = defineProps<{ schemaId: string; label: string }>();
+const props = withDefaults(
+    defineProps<{
+        schemaId: string;
+        label: string;
+        /** 管理画面から設定を変えられる型か。変えられない型では、押しても断られるのでボタンを出さない */
+        manageable?: boolean;
+    }>(),
+    { manageable: true },
+);
 
 const page = usePage();
 const capabilities = computed(
@@ -59,8 +67,13 @@ function publishType(): void {
                 label
             }}」を公開サイトに出さない設定です。記事を「公開」にしても、サイトには表示されません。
         </p>
+        <p v-if="!manageable" class="mt-2">
+            「{{
+                label
+            }}」はコードで管理しているため、この設定は管理画面から変えられません。公開する場合は、サイトを作った人に相談してください。
+        </p>
         <div
-            v-if="canManageType"
+            v-else-if="canManageType"
             class="mt-2 flex flex-wrap items-center gap-3"
         >
             <Button

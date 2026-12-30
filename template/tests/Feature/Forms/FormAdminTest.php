@@ -109,6 +109,20 @@ final class FormAdminTest extends TestCase
         $this->assertSame(0, Form::query()->count());
     }
 
+    /** 同じ画面の 2 つの欄で、断りの言い方を変えない（書き方の例も添える）。 */
+    public function test_返信先と通知先は同じ言い方で断る(): void
+    {
+        $response = $this->actingAs($this->owner)->post('/admin/forms', [
+            'key' => 'contact-us', 'name' => 'お問い合わせ', 'field_group_id' => $this->fieldGroup(),
+            'notify_to' => 'not-an-address', 'reply_to' => 'not-an-address',
+        ]);
+
+        $response->assertSessionHasErrors([
+            'notify_to' => 'メールアドレスの形になっていないものがあります: not-an-address（info@example.com のような形で書いてください）',
+            'reply_to' => 'メールアドレスの形になっていません: not-an-address（info@example.com のような形で書いてください）',
+        ]);
+    }
+
     /**
      * 桁の上限は**黙って切らない**（指摘 35）。
      *

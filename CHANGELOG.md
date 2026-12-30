@@ -6,6 +6,66 @@ SiteGrowKit の変更履歴です。
 > そこに書かれた販売・購入・返金・ライセンスの条件・入手方法（Polar）・アップデートの期間などは、
 > GPL-3.0-or-later のこの版には**適用されません**。いまの条件は [LICENSE](LICENSE) と [COPYRIGHT](COPYRIGHT) を見てください。
 
+## 0.9.4-rc36 — ニュースの記事とフォームの保存の直し（Mac アプリ Desktop 2.7.4）
+
+### 直したこと
+
+- Mac アプリで作ったばかりのサイトで、ニュースの記事を保存できなかったのを直しました（#48）。前の版で作ったサイトは、新しいアプリで「起動」か「管理画面を開く」を押すと直ります
+- ニュースの作成画面に「公開サイトに出さない設定です」という誤った案内が出ていたのを直しました。ニュースは最初から公開サイトに出ます。公開前チェックの同じ誤りも直しました（#48）
+- フォームの通知先に間違ったアドレスを入れると、入力が消えて理由も出なかったのを直しました。入力を残し、欄の下と保存ボタンの上に理由を出します。返信先の断りの文も同じ言い方にそろえました（#48）
+- フォームの設定と入力項目を一緒に直して保存したあと、続けてもう一度保存すると断られたのを直しました。ほかの人が先に保存していたときは、これまでどおり断ります（#52）
+- カタカナ語の URL の候補を直しました。シール（seal）・ロケーション（location）・スタイリスト（stylist）・マニアック（maniac）・グラッセ（glace）を元に戻し、デザイン・チーム・チケット・デザート・レシピ・エステ・スチームを英語にしました（#49）
+
+### すでに作ったサイトの更新
+
+アプリや CLI を新しくしただけで直るのは、Mac アプリのサイトのニュースの保存だけです。ほかの直しは、サイトの中のファイルを差し替えると入ります。差し替えるのは `core/`・次の 5 ファイル・画面の組み立て（`public/build`）です。
+
+- `app/Support/PublicationReadiness.php`
+- `resources/js/components/PublicTypeNotice.vue`
+- `resources/js/pages/admin/forms/Edit.vue`
+- `resources/js/pages/admin/resource/Form.vue`
+- `resources/js/pages/admin/resource/Index.vue`
+
+**これらを自分で書き換えていた場合、その変更は消えます。** Mac アプリのサイトでは、画面や CSS（`resources/js/`・`resources/css/`）を自分で変えて組み立て直していた場合も、その変更が画面から消えます。その場合は差し替えずに、変わった所を手で合わせてください。
+
+0.9.4-rc34 以前の版で作ったサイトは、先に下の 0.9.4-rc35 の「すでに作ったサイトの更新」も見てください。
+
+#### Mac アプリで作ったサイト
+
+1. アプリでサイトを停止し、アプリを終了する
+2. 新しいアプリを「アプリケーション」に入れて、前のアプリと置き換える
+3. ターミナルで次を打つ（`my-site` は自分のサイトのフォルダ名）。3 行目でサイト全体の写しを取ります
+
+```bash
+APP="/Applications/SiteGrowKit.app/Contents/Resources/site-template"
+SITE="$HOME/SiteGrowKit Projects/my-site"
+cp -R "$SITE" "$HOME/my-site-before-rc36"
+rsync -a --delete --exclude='.gitkeep' "$APP/core/" "$SITE/core/"
+rsync -a --delete "$APP/public/build/" "$SITE/public/build/"
+cp "$APP/app/Support/PublicationReadiness.php" "$SITE/app/Support/"
+cp "$APP/resources/js/components/PublicTypeNotice.vue" "$SITE/resources/js/components/"
+cp "$APP/resources/js/pages/admin/forms/Edit.vue" "$SITE/resources/js/pages/admin/forms/"
+cp "$APP/resources/js/pages/admin/resource/Form.vue" "$APP/resources/js/pages/admin/resource/Index.vue" "$SITE/resources/js/pages/admin/resource/"
+```
+
+4. アプリを開いてサイトを起動し、管理画面と公開ページが開くことを確かめる。うまくいかないときは、写しから戻す
+
+#### CLI で作ったサイト
+
+[docs/UPGRADING.md](docs/UPGRADING.md) の手順 B・C で `core/` を差し替え、続けてプロジェクトのフォルダで次を打ちます（`../_update-reference-0.9.4-rc36` は手順 B で作った参照プロジェクト）。
+
+```bash
+REF="../_update-reference-0.9.4-rc36"
+cp "$REF/app/Support/PublicationReadiness.php" app/Support/
+cp "$REF/resources/js/components/PublicTypeNotice.vue" resources/js/components/
+cp "$REF/resources/js/pages/admin/forms/Edit.vue" resources/js/pages/admin/forms/
+cp "$REF/resources/js/pages/admin/resource/Form.vue" "$REF/resources/js/pages/admin/resource/Index.vue" resources/js/pages/admin/resource/
+mv public/build ../public-build-before-rc36
+agentcms dev
+```
+
+`public/build` をどけるのは、残っていると `agentcms dev` が画面を組み立て直さないためです。画面はサイトの中のファイルから組み立てるので、上の 5 ファイルのほかに自分で変えた画面は残ります。
+
 ## 0.9.4-rc35 — 安全の直しと、静的公開・WordPress の取り込みの直し（Mac アプリ Desktop 2.7.3）
 
 ### 安全の直し（更新をお願いします）
