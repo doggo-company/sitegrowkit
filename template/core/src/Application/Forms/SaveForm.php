@@ -261,7 +261,7 @@ final class SaveForm implements Operation
         }
 
         if (filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
-            return ['reply_to' => ['メールアドレスとして読めません: '.$value]];
+            return ['reply_to' => ['メールアドレスの形になっていません: '.$value.'（info@example.com のような形で書いてください）']];
         }
 
         return [];

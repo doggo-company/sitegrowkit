@@ -2,7 +2,7 @@
 // 実行: node packages/launcher/tests/native-resave.mjs <desktop のフォルダ> <見本サイトのもと> <PHP の実行ファイル> [PHP の引数 …]
 // 1. フォームの設定と入力項目を同時に直して保存 → 続けてもう一度保存
 // 2. 共有の入力項目を切り離す → 続けて設定を保存（切り離しも残る）
-// 3. ほかの人が先に保存していたら、いままでどおり断る（黙って上書きしない）
+// 3. ほかの人が先に保存していたら、いままでどおり断る（黙って上書きしない）。自分の保存の途中に割り込まれたときも
 // 4. ニュース・実績・ページ設定・ブロック編集でも、続けて保存できる
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -84,6 +84,45 @@ try {
     await page.getByTestId('form-name').fill('上書き');
     await assert.rejects(saveForm(), /409/);
     assert.equal(contact('name'), 'ほかの人');
+  });
+
+  // 自分の操作とほかの人の保存が重なって版が 2 つ進んだとき。手元の版を合わせてしまうと、次の保存で黙って上書きする。
+  const cutIn = () => sql(`$db->exec("update forms set name = '割り込み', lock_version = lock_version + 1 where key = 'contact'");`);
+  const refused = async () => {
+    assert.equal(contact('name'), '割り込み');
+    await page.getByTestId('form-name').fill('上書き');
+    await assert.rejects(saveForm(), /409/);
+    assert.equal(contact('name'), '割り込み');
+  };
+  await step('設定の保存の直後にほかの人の保存が割り込んだら、次の保存を断る', async () => {
+    await open('/admin/forms/contact');
+    let cut = false;
+    await page.route((u) => u.pathname === '/admin/forms/contact', async (route) => {
+      if (route.request().method() === 'GET' || cut) return route.continue();
+      cut = true;
+      const response = await route.fetch({ maxRedirects: 0 });
+      cutIn();
+      return route.fulfill({ response });
+    });
+    await page.getByTestId('form-name').fill('割り込まれる保存');
+    await page.getByTestId('field-group-field-label').first().fill('お名前（割り込み）');
+    await send(/^\/admin\/field-groups\//, () => page.getByTestId('form-save').click());
+    const dialog = page.getByTestId('operation-confirmation');
+    if (await dialog.isVisible()) await send(/^\/admin\/field-groups\//, () => dialog.getByRole('button', { name: 'この内容で保存する' }).click());
+    await page.unrouteAll();
+    assert(cut, '割り込めていない');
+    await refused();
+  });
+
+  await step('切り離しの確認中にほかの人の保存が割り込んだら、次の保存を断る', async () => {
+    const shared = contact('field_group_id');
+    sql(`$db->exec("insert into field_group_locations (field_group_id, kind, value) values ('${shared}', 'form', 'another2')");`);
+    await open('/admin/forms/contact');
+    await send(/\/fields\/detach$/, () => page.getByTestId('form-fields-detach').click());
+    cutIn();
+    // 切り離しそのものが断られても通っても、このあとの設定の保存は断る。
+    await send(/\/fields\/detach$/, () => page.getByTestId('operation-confirmation').getByRole('button', { name: '複製する' }).click()).catch(() => {});
+    await refused();
   });
 
   for (const [type, label] of [['news', 'ニュース'], ['works', '実績']]) {

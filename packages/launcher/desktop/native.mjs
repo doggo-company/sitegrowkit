@@ -96,9 +96,22 @@ async function artisan(runtime, root, home, args, timeout = 120000) {
  * 分類の定義（content/taxonomies/）をデータへ入れる。CLI 版の `agentcms dev` と同じ命令。
  * これが無いと、ニュースの最初の記事の保存が 409 で止まる。足りない分だけを入れるので、何度流しても同じ結果になる。
  */
-const syncTaxonomies = (runtime, root, home) => artisan(runtime, root, home, ['agentcms:taxonomy-sync', '--no-interaction'], 30000);
-/** 前の版で作ったサイトを直す。直せなくても、サイトの起動やログインは止めない。 */
-const repairTaxonomies = (runtime, root, home) => syncTaxonomies(runtime, root, home).catch(() => {});
+const syncTaxonomies = (runtime, root, home, timeout = 30000) => artisan(runtime, root, home, ['agentcms:taxonomy-sync', '--no-interaction'], timeout);
+/** 前の版で作ったサイトを直すときに待つ長さ。ふだんは 1 秒かからない。固まったサイトの起動を長く待たせない。 */
+export const REPAIR_TIMEOUT = 5000;
+export const REPAIR_LOG = '.agentcms/local/taxonomy-sync.log';
+/** 前の版で作ったサイトを直す。直せなくても、サイトの起動やログインは止めず、理由だけをサイトの中に残す。 */
+async function repairTaxonomies(runtime, root, home, timeout = REPAIR_TIMEOUT) {
+  const from = Date.now();
+  try { await syncTaxonomies(runtime, root, home, timeout); } catch (error) {
+    // 生の出力や場所は書かない。直近の 20 回だけ残す。
+    const reason = error?.killed ? '時間切れ' : `失敗（終了コード ${Number.isInteger(error?.code) ? error.code : '不明'}）`;
+    const line = `${new Date().toISOString()} 分類の同期: ${reason}・${Date.now() - from}ms`;
+    const file = join(root, REPAIR_LOG);
+    const before = (await readFile(file, 'utf8').catch(() => '')).split('\n').filter(Boolean).slice(-19);
+    await writeFile(file, [...before, line].join('\n') + '\n', { mode: 0o600 }).catch(() => {});
+  }
+}
 const readMark = async (root) => JSON.parse(await readFile(join(root, NATIVE_MARK), 'utf8'));
 
 /**
@@ -241,9 +254,9 @@ export async function nativeStatus(root) {
 }
 
 /** PHP の組み込みサーバーで起動し、トップが 200 を返すまで待つ。 */
-export async function startNativeSite({ runtime, root, home, takenPorts = new Set(), timeout = 30000 }) {
+export async function startNativeSite({ runtime, root, home, takenPorts = new Set(), timeout = 30000, repairTimeout }) {
   const mark = await reconcileMark(root);
-  await repairTaxonomies(runtime, root, home);
+  await repairTaxonomies(runtime, root, home, repairTimeout);
   if ((await nativeStatus(root)).running) return { url: `http://127.0.0.1:${mark.port}/` };
   // アプリを閉じている間に名前を変えた・親が落ちた、などで残った前の組を先に止める。
   if (await ownServer(mark.pid, root, mark)) { killGroup(mark.pid); await new Promise((resolve) => setTimeout(resolve, 500)); }
@@ -286,10 +299,10 @@ export async function stopNativeSite(root) {
 }
 
 /** 1回きりのログインリンク。この PC の同じサイト宛て以外は返さない。 */
-export async function nativeLoginLink({ runtime, root, home }) {
+export async function nativeLoginLink({ runtime, root, home, repairTimeout }) {
   const { port } = await reconcileMark(root);
   // アプリを新しくしても、動いたままのサイトは起動を通らない。管理画面へ入る前にも直す。
-  await repairTaxonomies(runtime, root, home);
+  await repairTaxonomies(runtime, root, home, repairTimeout);
   const { stdout } = await artisan(runtime, root, home, ['agentcms:login-link'], 30000);
   const last = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   if (!LINK_RE.test(last) || new URL(last).port !== String(port)) throw new Error('ログイン用のリンクを作れませんでした');
